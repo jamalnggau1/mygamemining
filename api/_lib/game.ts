@@ -780,6 +780,11 @@ type Job = {
   // the vein, a hull hit charges a repair fee. Null on legacy jobs.
   jammed?: boolean;
   hullHit?: boolean;
+  // Penyergapan saat mining (2026-11-29): ms epoch saat Perompak
+  // menyerang — dihitung saat bor ditekan (titik acak 20%..80%
+  // durasi bor). Ada = pemain sudah ditandai; dihapus saat serangan
+  // selesai (atau saat bor diambil hasilnya tanpa sempat diserang).
+  ambushAt?: number;
 };
 
 export function generateExpedition(zoneIdx: number, levels: Record<string, number>): Expedition {
@@ -1303,7 +1308,7 @@ async function logActivity(
 // that moves KT, upgrades or Premium). Selling belongs to the economy
 // stream, expeditions to the mission stream — classified here from the
 // stored kind so old rows split correctly too.
-const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend"]);
+const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend", "pvp_ambush"]);
 function activityCategory(kind: string): "mission" | "economy" {
   return MISSION_KINDS.has(kind) ? "mission" : "economy";
 }
@@ -1625,6 +1630,23 @@ async function payReferralRewardIfPending(
 // 2026-11-26: "naikan deh 20 di peta 2 dan naik terus, dasarnya
 // 20 kan tadi dasarnya 10" — Peta 1 tetap 0%, aman).
 export const PVP_ENCOUNTER_CHANCE = [0, 0.2, 0.25, 0.3, 0.4] as const;
+// Penyergapan saat mining (2026-11-29, owner): Perompak menandai
+// pemain saat bor ditekan, lalu menyerang di titik acak selama bor
+// berjalan — bukan langsung (langsung terasa seperti bot) dan bukan
+// setelah bor selesai. Peluang per peta (keputusan owner 2026-11-29:
+// "map 2 20 map 3 30 map 4 40 map 5 55") — Peta 1 tetap 0%, aman.
+// Peluang ini HANYA untuk penyergapan; encounter scan tetap di atas.
+export const PVP_AMBUSH_CHANCE = [0, 0.2, 0.3, 0.4, 0.55] as const;
+// Kekuatan serang Perompak penyergap: 10 + 5×indeks peta (Peta 2 =
+// 15, Peta 5 = 30) — pemain tanpa Drone Perisai selalu kalah, jadi
+// melatih Perisai adalah jawaban atas penyergapan.
+export function npcAmbushAttackPower(zoneIdx: number): number {
+  return 10 + 5 * Math.max(0, zoneIdx);
+}
+// Serangan mendarat di titik acak 20%..80% durasi bor — beberapa
+// detik untuk bor pendek, beberapa menit untuk bor panjang.
+export const AMBUSH_DELAY_MIN_FRAC = 0.2;
+export const AMBUSH_DELAY_MAX_FRAC = 0.8;
 // Penawaran pertemuan berlaku 10 menit, atau sampai scan/asteroid/
 // peta berikutnya dimulai (startScan/abandon/travel/complete
 // menghapus penawaran lama).
@@ -2155,6 +2177,127 @@ export async function rollPvpEncounter(
   return enc;
 }
 
+/** Lempar dadu penyergapan saat bor ditekan (peta 1 = 0%, tidak
+ *  pernah). Bila kena, kembalikan ms epoch saat serangan mendarat —
+ *  titik acak 20%..80% durasi bor. `rand` bisa di-inject di tes
+ *  supaya deterministik. */
+export function rollMineAmbush(
+  zoneIdx: number,
+  durationSec: number,
+  now: number,
+  rand: () => number = Math.random,
+): number | null {
+  const chance = PVP_AMBUSH_CHANCE[zoneIdx] ?? 0;
+  if (chance <= 0) return null;
+  if (rand() >= chance) return null;
+  const frac =
+    AMBUSH_DELAY_MIN_FRAC +
+    (AMBUSH_DELAY_MAX_FRAC - AMBUSH_DELAY_MIN_FRAC) * rand();
+  return now + Math.floor(durationSec * 1000 * frac);
+}
+
+/** Penyergapan saat mining (2026-11-29): dipanggil dari getGameState
+ *  — klien me-refresh state tiap 5 dtk selagi aplikasi terbuka, jadi
+ *  serangan mendarat ≤5 dtk setelah ambushAt. Selesai OTOMATIS:
+ *  Drone Perisai melawan sendiri (tanpa pilihan lawan/lewati —
+ *  serangan terjadi saat pemain sedang mengebor). Menang = aman;
+ *  kalah = Perompak merampas 15% kargo (sama seperti PvP) + Drone
+ *  Perisai yang kalah gugur 20%÷level; yang diserang kebal 1 jam
+ *  (menang maupun kalah). Bila bor sudah selesai sebelum serangan
+ *  sempat dicek, penyergapan TIDAK diselesaikan di sini — collectJob
+ *  yang mencatatnya sebagai gagal (fizzle). Mengubah baris pemain
+ *  (job + perisai) dan objek p/job yang diberikan, supaya
+ *  getGameState tidak membaca nilai basi. Mengembalikan true bila
+ *  sebuah penyergapan diselesaikan. */
+export async function resolveDueAmbush(
+  db: Db,
+  p: PlayerRow,
+  job: Job | null,
+  zoneIdx: number,
+  lang: Lang,
+): Promise<boolean> {
+  if (!job || job.kind !== "mine" || job.ambushAt == null) return false;
+  const now = Date.now();
+  if (now < job.ambushAt) return false;
+  if (now >= job.endsAt) return false; // bor selesai duluan — fizzle di collectJob
+  const S = serverStrings(lang);
+  const npcPower = npcAmbushAttackPower(zoneIdx);
+  const troops = await loadTroops(db, p.id);
+  const defPower = troopPower(troops.defense.count, troops.defense.level);
+  // Deterministik seperti PvP: lebih besar menang, seri = bertahan menang.
+  const defended = defPower >= npcPower;
+  const pirate = S.pvpPirate;
+  // Perisai 1 jam untuk yang diserang, menang maupun kalah.
+  const shieldUntil = new Date(now + PVP_SHIELD_MS);
+  // Korban (bila kalah): Drone Perisai gugur 20%÷level, minimal 1.
+  let dead = 0;
+  let deadLeft = troops.defense.count;
+  if (!defended) {
+    dead = pvpCasualties(troops.defense.count, troops.defense.level);
+    if (dead > 0) {
+      deadLeft = troops.defense.count - dead;
+      await db
+        .update(schema.pvpTroops)
+        .set({ count: deadLeft })
+        .where(
+          and(
+            eq(schema.pvpTroops.playerId, p.id),
+            eq(schema.pvpTroops.kind, "defense"),
+          ),
+        );
+    }
+  }
+  let lootKt = 0;
+  if (!defended) {
+    const haul = await loadHaul(db, p.id);
+    const loot = takeFromHaul(haul, PVP_STEAL_PCT);
+    lootKt = haulKtValue(loot);
+    for (const item of loot) {
+      await adjustInventory(db, p.id, item.oreId, -item.qty);
+    }
+    await logActivity(
+      db,
+      p.id,
+      "pvp_ambush",
+      loot.length > 0
+        ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower)
+        : S.logAmbushDefendedLoseEmpty(pirate, npcPower, defPower),
+      null,
+    );
+    if (loot.length > 0) {
+      await logActivity(db, p.id, "pvp_loot", S.logPvpLootStolen(lootKt), -lootKt);
+    }
+  } else {
+    await logActivity(
+      db,
+      p.id,
+      "pvp_ambush",
+      S.logAmbushDefendedWin(pirate, npcPower, defPower),
+      null,
+    );
+  }
+  // Entri "gugur" si kalah (Drone Perisai sendiri).
+  if (dead > 0) {
+    await logActivity(
+      db,
+      p.id,
+      "pvp_ambush",
+      S.logPvpTroopsLost(dead, troopName(troopDef("defense"), lang), deadLeft),
+      null,
+    );
+  }
+  // Hapus tanda dari job + pasang perisai; ubah objek p/job supaya
+  // pemanggil (getGameState) tidak membaca nilai basi.
+  job.ambushAt = undefined;
+  p.pvpShieldUntil = shieldUntil;
+  p.job = JSON.stringify(job);
+  await db
+    .update(schema.player)
+    .set({ job: p.job, pvpShieldUntil: shieldUntil })
+    .where(eq(schema.player.id, p.id));
+  return true;
+}
+
 async function canClaimDailyBonus(db: Db, playerId: number): Promise<boolean> {
   const rows = await db
     .select()
@@ -2637,6 +2780,9 @@ export const gameActions = {
           ready: z.boolean(),
           jammed: z.boolean(),
           hullHit: z.boolean(),
+          // Penyergapan saat mining (2026-11-29): true selagi bor
+          // berjalan dan pemain sudah ditandai Perompak.
+          ambushMarked: z.boolean(),
         })
         .nullable(),
       ores: z.array(
@@ -2826,7 +2972,14 @@ export const gameActions = {
       const levels = await loadLevels(db, p.id);
       const premium = isPremium(p);
       const exp = parseExpedition(p.expedition) ?? generateExpedition(p.currentZone, levels);
-      const job = parseJob(p.job);
+      let job = parseJob(p.job);
+      // Penyergapan saat mining (2026-11-29): bila ambushAt sudah
+      // lewat selagi bor masih berjalan, serangan diselesaikan DI
+      // SINI (otomatis — Perisai melawan sendiri). Klien me-refresh
+      // state tiap 5 dtk, jadi serangan muncul ≤5 dtk setelah waktunya.
+      if (job) {
+        await resolveDueAmbush(db, p, job, expeditionZone(exp, p.currentZone), lang);
+      }
       const invRows = await db
         .select()
         .from(schema.inventory)
@@ -3058,6 +3211,10 @@ export const gameActions = {
               ready: remainingSec <= 0,
               jammed: remainingSec <= 0 && job.jammed === true,
               hullHit: remainingSec <= 0 && job.hullHit === true,
+              ambushMarked:
+                job.kind === "mine" &&
+                job.ambushAt != null &&
+                now < job.endsAt,
             }
           : null,
         ores: ORES.map((o) => ({
@@ -3263,11 +3420,22 @@ export const gameActions = {
         jammed: Math.random() < map.jamChance,
         hullHit: Math.random() < map.damageChance,
       };
+      // Penyergapan saat mining (2026-11-29): lempar dadu saat bor
+      // ditekan — bila kena, pemain DITANDAI (ambushAt di job) dan
+      // Perompak menyerang di titik acak selama bor berjalan. Perisai
+      // 1 jam (dari serangan sebelumnya) membuat roll dilewati.
+      const shielded = p.pvpShieldUntil != null && p.pvpShieldUntil.getTime() > now;
+      const zoneIdx = expeditionZone(exp, p.currentZone);
+      const ambushAt = shielded ? null : rollMineAmbush(zoneIdx, durationSec, now);
+      if (ambushAt != null) job.ambushAt = ambushAt;
       const spend = energyAfterSpend(p, levels, cost);
       await db
         .update(schema.player)
         .set({ ...spend, job: JSON.stringify(job) })
         .where(eq(schema.player.id, p.id));
+      if (ambushAt != null) {
+        await logActivity(db, p.id, "pvp_ambush", S.logAmbushMarked, null);
+      }
       return { ok: true, error: null, durationSec, energy: spend.energy, oreName: oreNameById(vein.oreId, lang) };
     },
   }),
@@ -3350,6 +3518,12 @@ export const gameActions = {
       if (!vein || vein.mined || vein.oreId !== job.oreId) {
         await db.update(schema.player).set({ job: null }).where(eq(schema.player.id, p.id));
         return fail(S.errVeinGone);
+      }
+      // Penyergapan saat mining (2026-11-29): bor selesai tanpa
+      // sempat diserang — Perompak kehilangan jejak. Tandanya ikut
+      // terhapus bersama job di bawah (cabang macet + normal).
+      if (job.ambushAt != null) {
+        await logActivity(db, p.id, "pvp_ambush", S.logAmbushFizzled, null);
       }
       const ore = oreById(vein.oreId);
       const map = mapByIndex(expeditionZone(exp, p.currentZone));

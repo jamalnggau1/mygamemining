@@ -341,6 +341,14 @@ export interface ServerStrings {
   logPvpDefendedWin: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpDefendedLose: (attackerName: string, lootKt: number, atk: number, def: number) => string;
   logPvpDefendedLoseEmpty: (attackerName: string, atk: number, def: number) => string;
+  // Penyergapan saat mining (2026-11-29): Perompak menandai pemain
+  // saat bor ditekan, menyerang di tengah bor. Entri ditulis dalam
+  // bahasa si korban (bahasa request saat itu).
+  logAmbushMarked: string;
+  logAmbushDefendedWin: (attackerName: string, atk: number, def: number) => string;
+  logAmbushDefendedLose: (attackerName: string, lootKt: number, atk: number, def: number) => string;
+  logAmbushDefendedLoseEmpty: (attackerName: string, atk: number, def: number) => string;
+  logAmbushFizzled: string;
   pvpNotifyAttackedWin: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
   pvpNotifyAttackedLose: (attackerName: string, lootKt: number, atk: number, def: number, dead: number, deadName: string) => string;
   pvpNotifyAttackedLoseEmpty: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
@@ -577,6 +585,16 @@ const id: ServerStrings = {
     `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas. Kamu kebal 1 jam.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
     `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Kamu kebal 1 jam.`,
+  logAmbushMarked:
+    `Ada yang mengintai tambangmu — kamu merasa sedang diawasi.`,
+  logAmbushDefendedWin: (attackerName, atk, def) =>
+    `${attackerName} menyerangmu saat mengebor, tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.`,
+  logAmbushDefendedLose: (attackerName, lootKt, atk, def) =>
+    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas. Kamu kebal 1 jam.`,
+  logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
+    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Kamu kebal 1 jam.`,
+  logAmbushFizzled:
+    `Perompak yang mengintaimu kehilangan jejak — tambangmu aman.`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} menyerangmu tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
@@ -826,6 +844,16 @@ const en: ServerStrings = {
     `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted. You are immune for 1 hour.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
     `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — but there was no ore to loot. You are immune for 1 hour.`,
+  logAmbushMarked:
+    `Someone is stalking your mine — you feel eyes on you.`,
+  logAmbushDefendedWin: (attackerName, atk, def) =>
+    `${attackerName} attacked you while you were drilling, but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.`,
+  logAmbushDefendedLose: (attackerName, lootKt, atk, def) =>
+    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted. You are immune for 1 hour.`,
+  logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
+    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — but there was no ore to loot. You are immune for 1 hour.`,
+  logAmbushFizzled:
+    `The pirate stalking you lost your trail — your mine is safe.`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} attacked you but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
@@ -1076,6 +1104,16 @@ const ru: ServerStrings = {
     `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT. У тебя защита на 1 час.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
     `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}), но добычи не было. У тебя защита на 1 час.`,
+  logAmbushMarked:
+    `Кто-то следит за твоей шахтой — ты чувствуешь чужой взгляд.`,
+  logAmbushDefendedWin: (attackerName, atk, def) =>
+    `${attackerName} напал на тебя во время бурения, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.`,
+  logAmbushDefendedLose: (attackerName, lootKt, atk, def) =>
+    `${attackerName} напал на тебя во время бурения и победил (атака ${atk} против защиты ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT. У тебя защита на 1 час.`,
+  logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
+    `${attackerName} напал на тебя во время бурения и победил (атака ${atk} против защиты ${def}), но добычи не было. У тебя защита на 1 час.`,
+  logAmbushFizzled:
+    `Пират, следивший за тобой, потерял след — твоя шахта в безопасности.`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} атаковал тебя, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>

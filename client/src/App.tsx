@@ -1720,6 +1720,7 @@ function JobPanel({ job, dualDrill, onCollect, collecting, onCancel, cancelling,
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-bold">{title}</h3>
           {!ready && (<p className="mt-1 text-xs font-bold">{t("jobTimeLeft", { dur: fmtDur(remaining) })}</p>)}
+          {!ready && !isScan && job.ambushMarked && (<p className="mt-1 text-xs font-bold text-red-300">{t("jobAmbushMarked")}</p>)}
           {ready && (<p className="mt-1 text-xs text-[var(--dim)]">{isScan
             ? t("jobReadyScan")
             : job.jammed
