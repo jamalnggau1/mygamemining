@@ -781,10 +781,18 @@ type Job = {
   jammed?: boolean;
   hullHit?: boolean;
   // Penyergapan saat mining (2026-11-29): ms epoch saat Perompak
-  // menyerang — dihitung saat bor ditekan (titik acak 20%..80%
-  // durasi bor). Ada = pemain sudah ditandai; dihapus saat serangan
-  // selesai (atau saat bor diambil hasilnya tanpa sempat diserang).
+  // menyerang — dihitung saat bor ditekan (titik acak selama bor).
+  // Ada = pemain sudah ditandai; dihapus saat serangan selesai (atau
+  // saat bor diambil hasilnya tanpa sempat diserang).
   ambushAt?: number;
+  // Perbaikan 2026-11-29 (owner: peringatan langsung muncul saat
+  // Bor ditekan terasa seperti sudah diprogram): tandanya baru
+  // TERLIHAT di tengah bor — ambushMarkAt = ms epoch saat Perompak
+  // "melihat" pemain (10%..40% durasi bor); peringatan kartu +
+  // log "mengintai" baru muncul saat itu. ambushMarkLogged =
+  // log "mengintai" sudah ditulis (sekali saja, di getGameState).
+  ambushMarkAt?: number;
+  ambushMarkLogged?: boolean;
 };
 
 export function generateExpedition(zoneIdx: number, levels: Record<string, number>): Expedition {
@@ -1645,8 +1653,11 @@ export function npcAmbushAttackPower(zoneIdx: number): number {
 }
 // Serangan mendarat di titik acak 20%..80% durasi bor — beberapa
 // detik untuk bor pendek, beberapa menit untuk bor panjang.
-export const AMBUSH_DELAY_MIN_FRAC = 0.2;
-export const AMBUSH_DELAY_MAX_FRAC = 0.8;
+export const AMBUSH_MARK_MIN_FRAC = 0.1;
+export const AMBUSH_MARK_MAX_FRAC = 0.4;
+export const AMBUSH_GAP_MIN_FRAC = 0.15;
+export const AMBUSH_GAP_MAX_FRAC = 0.5;
+export const AMBUSH_ATTACK_MAX_FRAC = 0.9;
 // Penawaran pertemuan berlaku 10 menit, atau sampai scan/asteroid/
 // peta berikutnya dimulai (startScan/abandon/travel/complete
 // menghapus penawaran lama).
@@ -2178,22 +2189,36 @@ export async function rollPvpEncounter(
 }
 
 /** Lempar dadu penyergapan saat bor ditekan (peta 1 = 0%, tidak
- *  pernah). Bila kena, kembalikan ms epoch saat serangan mendarat —
- *  titik acak 20%..80% durasi bor. `rand` bisa di-inject di tes
- *  supaya deterministik. */
+ *  pernah). Bila kena, kembalikan dua titik waktu: `markAt` — saat
+ *  Perompak "melihat" pemain (10%..40% durasi bor; baru saat itulah
+ *  peringatan + log "mengintai" muncul, BUKAN saat Bor ditekan —
+ *  perbaikan 2026-11-29, owner: peringatan instan terasa seperti
+ *  sudah diprogram) — dan `at` — saat serangan mendarat, 15%..50%
+ *  durasi bor SETELAH markAt (maks 90% durasi). `rand` bisa
+ *  di-inject di tes supaya deterministik. */
 export function rollMineAmbush(
   zoneIdx: number,
   durationSec: number,
   now: number,
   rand: () => number = Math.random,
-): number | null {
+): { markAt: number; at: number } | null {
   const chance = PVP_AMBUSH_CHANCE[zoneIdx] ?? 0;
   if (chance <= 0) return null;
   if (rand() >= chance) return null;
-  const frac =
-    AMBUSH_DELAY_MIN_FRAC +
-    (AMBUSH_DELAY_MAX_FRAC - AMBUSH_DELAY_MIN_FRAC) * rand();
-  return now + Math.floor(durationSec * 1000 * frac);
+  const markFrac =
+    AMBUSH_MARK_MIN_FRAC +
+    (AMBUSH_MARK_MAX_FRAC - AMBUSH_MARK_MIN_FRAC) * rand();
+  const gapFrac =
+    AMBUSH_GAP_MIN_FRAC +
+    (AMBUSH_GAP_MAX_FRAC - AMBUSH_GAP_MIN_FRAC) * rand();
+  const attackFrac = Math.min(
+    AMBUSH_ATTACK_MAX_FRAC,
+    markFrac + gapFrac,
+  );
+  return {
+    markAt: now + Math.floor(durationSec * 1000 * markFrac),
+    at: now + Math.floor(durationSec * 1000 * attackFrac),
+  };
 }
 
 /** Penyergapan saat mining (2026-11-29): dipanggil dari getGameState
@@ -2218,9 +2243,22 @@ export async function resolveDueAmbush(
 ): Promise<boolean> {
   if (!job || job.kind !== "mine" || job.ambushAt == null) return false;
   const now = Date.now();
-  if (now < job.ambushAt) return false;
   if (now >= job.endsAt) return false; // bor selesai duluan — fizzle di collectJob
   const S = serverStrings(lang);
+  // Tandanya baru TERLIHAT di tengah bor (perbaikan 2026-11-29):
+  // saat markAt lewat dan bor masih berjalan, tulis log "mengintai"
+  // sekali saja + simpan job. Job lama (tanpa ambushMarkAt, dari
+  // sebelum perbaikan) diperlakukan sudah terlihat (markAt = 0).
+  if (!job.ambushMarkLogged && now >= (job.ambushMarkAt ?? 0)) {
+    job.ambushMarkLogged = true;
+    p.job = JSON.stringify(job);
+    await db
+      .update(schema.player)
+      .set({ job: p.job })
+      .where(eq(schema.player.id, p.id));
+    await logActivity(db, p.id, "pvp_ambush", S.logAmbushMarked, null);
+  }
+  if (now < job.ambushAt) return false;
   const npcPower = npcAmbushAttackPower(zoneIdx);
   const troops = await loadTroops(db, p.id);
   const defPower = troopPower(troops.defense.count, troops.defense.level);
@@ -2248,10 +2286,12 @@ export async function resolveDueAmbush(
     }
   }
   let lootKt = 0;
+  let hadLoot = false;
   if (!defended) {
     const haul = await loadHaul(db, p.id);
     const loot = takeFromHaul(haul, PVP_STEAL_PCT);
     lootKt = haulKtValue(loot);
+    hadLoot = loot.length > 0;
     for (const item of loot) {
       await adjustInventory(db, p.id, item.oreId, -item.qty);
     }
@@ -2289,12 +2329,27 @@ export async function resolveDueAmbush(
   // Hapus tanda dari job + pasang perisai; ubah objek p/job supaya
   // pemanggil (getGameState) tidak membaca nilai basi.
   job.ambushAt = undefined;
+  job.ambushMarkAt = undefined;
+  job.ambushMarkLogged = undefined;
   p.pvpShieldUntil = shieldUntil;
   p.job = JSON.stringify(job);
   await db
     .update(schema.player)
     .set({ job: p.job, pvpShieldUntil: shieldUntil })
     .where(eq(schema.player.id, p.id));
+  // Notifikasi Telegram ke pemain yang diserang (2026-11-29, owner:
+  // serangan penyergapan hanya terlihat di log, tidak ada pesan
+  // masuk): seperti notifikasi diserang PvP — best-effort, dalam
+  // bahasa pemain, gagal kirim tidak merusak hasil. Pemain web
+  // tanpa telegram_id dilewati diam-diam (notifyPlayer). Perisai
+  // 1 jam membatasi notifikasi ke paling banyak 1 per jam.
+  const deadName = dead > 0 ? troopName(troopDef("defense"), lang) : "";
+  const text = defended
+    ? S.ambushNotifyWin(pirate, npcPower, defPower)
+    : hadLoot
+      ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName)
+      : S.ambushNotifyLoseEmpty(pirate, npcPower, defPower, dead, deadName);
+  await notifyPlayer(p.telegramId, text);
   return true;
 }
 
@@ -3214,6 +3269,7 @@ export const gameActions = {
               ambushMarked:
                 job.kind === "mine" &&
                 job.ambushAt != null &&
+                now >= (job.ambushMarkAt ?? 0) &&
                 now < job.endsAt,
             }
           : null,
@@ -3421,21 +3477,24 @@ export const gameActions = {
         hullHit: Math.random() < map.damageChance,
       };
       // Penyergapan saat mining (2026-11-29): lempar dadu saat bor
-      // ditekan — bila kena, pemain DITANDAI (ambushAt di job) dan
-      // Perompak menyerang di titik acak selama bor berjalan. Perisai
-      // 1 jam (dari serangan sebelumnya) membuat roll dilewati.
+      // ditekan — bila kena, pemain DITANDAI (ambushMarkAt + ambushAt
+      // di job), tapi tandanya DISEMBUNYIKAN sampai markAt (tengah
+      // bor) — peringatan + log "mengintai" baru muncul saat itu
+      // (perbaikan 2026-11-29: langsung muncul saat Bor ditekan
+      // terasa seperti sudah diprogram). Perisai 1 jam (dari
+      // serangan sebelumnya) membuat roll dilewati.
       const shielded = p.pvpShieldUntil != null && p.pvpShieldUntil.getTime() > now;
       const zoneIdx = expeditionZone(exp, p.currentZone);
-      const ambushAt = shielded ? null : rollMineAmbush(zoneIdx, durationSec, now);
-      if (ambushAt != null) job.ambushAt = ambushAt;
+      const ambush = shielded ? null : rollMineAmbush(zoneIdx, durationSec, now);
+      if (ambush != null) {
+        job.ambushMarkAt = ambush.markAt;
+        job.ambushAt = ambush.at;
+      }
       const spend = energyAfterSpend(p, levels, cost);
       await db
         .update(schema.player)
         .set({ ...spend, job: JSON.stringify(job) })
         .where(eq(schema.player.id, p.id));
-      if (ambushAt != null) {
-        await logActivity(db, p.id, "pvp_ambush", S.logAmbushMarked, null);
-      }
       return { ok: true, error: null, durationSec, energy: spend.energy, oreName: oreNameById(vein.oreId, lang) };
     },
   }),
