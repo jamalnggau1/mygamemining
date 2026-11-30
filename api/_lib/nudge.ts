@@ -160,7 +160,7 @@ export async function runInactiveNudge(
   const send =
     opts.send ??
     ((chatId: number, text: string) =>
-      sendTelegramMessage({ chatId, text }));
+      sendTelegramMessage({ chatId, text, parseMode: "HTML" }));
   const candidates = await selectNudgeCandidates(db, now);
   let sent = 0;
   let skipped = 0;

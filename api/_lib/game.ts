@@ -1383,10 +1383,11 @@ async function getPlayerStats(db: Db): Promise<PlayerStats> {
 async function notifyPlayer(
   telegramId: number | null,
   text: string,
+  parseMode?: "HTML",
 ): Promise<void> {
   if (telegramId === null) return;
   try {
-    await sendTelegramMessage({ chatId: telegramId, text });
+    await sendTelegramMessage({ chatId: telegramId, text, parseMode });
   } catch {
     // Best-effort: notifikasi gagal tidak boleh mengembalikan WD.
   }
@@ -2361,7 +2362,7 @@ export async function resolveDueAmbush(
     : hadLoot
       ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName)
       : S.ambushNotifyLoseEmpty(pirate, npcPower, defPower, dead, deadName);
-  await notifyPlayer(p.telegramId, text);
+  await notifyPlayer(p.telegramId, text, "HTML");
   return true;
 }
 
@@ -4501,7 +4502,7 @@ export const gameActions = {
             ? defStrings.pvpNotifyAttackedLose(attackerLabel, lootKt, attackerPower, defenderPower, dead, defDeadName)
             : defStrings.pvpNotifyAttackedLoseEmpty(attackerLabel, attackerPower, defenderPower, dead, defDeadName)
           : defStrings.pvpNotifyAttackedWin(attackerLabel, attackerPower, defenderPower, dead, defDeadName);
-        await notifyPlayer(defenderRow.telegramId, text);
+        await notifyPlayer(defenderRow.telegramId, text, "HTML");
       }
       return {
         ok: true,
@@ -5464,6 +5465,7 @@ export const gameActions = {
         await notifyPlayer(
           target.telegramId,
           T.wdNotifyApproved(wd.amountUsdt),
+          "HTML",
         );
         return { ok: true, error: null, status: "approved" as const };
       }
@@ -5491,6 +5493,7 @@ export const gameActions = {
         await notifyPlayer(
           target.telegramId,
           T.wdNotifyPaid(wd.amountUsdt),
+          "HTML",
         );
         return { ok: true, error: null, status: "paid" as const };
       }

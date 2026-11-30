@@ -43,6 +43,14 @@ export function fmtNum(n: number, lang: Lang): string {
   });
 }
 
+/** Escape &, <, > for Telegram HTML parse_mode. Player names can
+ *  contain these characters; an unescaped name would break the whole
+ *  message (Telegram rejects it). Used by the attack/ambush
+ *  notification templates (owner 2026-11-30, option A). */
+export function escHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** Duration in seconds → "1 jam 5 mnt" (id) / "1 hr 5 min" (en).
  *  Server-side twin of the client's fmtDur in client/src/i18n.ts.
  *  Russian uses abbreviations (ч/мин/сек) so no plural declension
@@ -569,11 +577,11 @@ const id: ServerStrings = {
   logWdPaid: (id, usdt) =>
     `WD #${id} selesai — ${usdt} USDT telah dikirim manual ke dompet pemain.`,
   wdNotifyApproved: (usdt) =>
-    `WD kamu sebesar ${fmtNum(usdt, "id")} USDT sudah disetujui dan sedang diproses.`,
+    `✅ <b>WD disetujui!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah disetujui</b> dan sedang diproses.`,
   wdNotifyPaid: (usdt) =>
-    `WD kamu sebesar ${fmtNum(usdt, "id")} USDT sudah dibayar. Cek dompetmu!`,
+    `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!`,
   nudgeText: (url, remainingPct) =>
-    `Sudah 3 hari kamu tidak menambang di ASTRA MINING — asteroidmu menunggumu! ${remainingPct <= 0 ? "Saldo KT-mu sudah cukup — kamu bisa menarik USDT sekarang!" : `Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!`} Buka game dan lanjutkan ekspedisimu.\n${url}`,
+    `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.\n${url}`,
   logWdReject: (id, kt) =>
     `WD #${id} ditolak — ${fmtNum(kt, "id")} KT dikembalikan ke saldo pemain.`,
   logReferralReward: (amount) =>
@@ -603,17 +611,17 @@ const id: ServerStrings = {
   logAmbushFizzled:
     `Perompak yang mengintaimu kehilangan jejak — tambangmu aman.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `${attackerName} menyerangmu saat mengebor tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.`,
+    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor tapi pertahananmu menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas.${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""} Bor berhenti. Kamu kebal 1 jam.`,
+    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""} Bor berhenti. Kamu kebal 1 jam.`,
+    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
+    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu tapi pertahananmu menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} musuh gugur.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas.${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""} Kamu kebal 1 jam.`,
+    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""} Kamu kebal 1 jam.`,
+    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   logPvpTrainStart: (name) => `Pelatihan ${name} dimulai.`,
   logPvpTrainDone: (name, count) =>
     `Pelatihan ${name} selesai — sekarang kamu punya ${count}.`,
@@ -834,11 +842,11 @@ const en: ServerStrings = {
   logWdPaid: (id, usdt) =>
     `WD #${id} complete — ${usdt} USDT has been sent manually to the player's wallet.`,
   wdNotifyApproved: (usdt) =>
-    `Your withdrawal of ${fmtNum(usdt, "en")} USDT has been approved and is being processed.`,
+    `✅ <b>Withdrawal approved!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been approved</b> and is being processed.`,
   wdNotifyPaid: (usdt) =>
-    `Your withdrawal of ${fmtNum(usdt, "en")} USDT has been paid. Check your wallet!`,
+    `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!`,
   nudgeText: (url, remainingPct) =>
-    `You haven't mined in ASTRA MINING for 3 days — your asteroid is waiting for you! ${remainingPct <= 0 ? "Your KT balance is enough — you can withdraw USDT now!" : `Only ${remainingPct}% left until you can withdraw USDT!`} Open the game and continue your expedition.\n${url}`,
+    `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.\n${url}`,
   logWdReject: (id, kt) =>
     `WD #${id} rejected — ${fmtNum(kt, "en")} KT refunded to the player's balance.`,
   logReferralReward: (amount) =>
@@ -868,17 +876,17 @@ const en: ServerStrings = {
   logAmbushFizzled:
     `The pirate stalking you lost your trail — your mine is safe.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `${attackerName} attacked you while you were drilling but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.`,
+    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling but your defense won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted.${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""} Drilling stopped. You are immune for 1 hour.`,
+    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — but there was no ore to loot.${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""} Drilling stopped. You are immune for 1 hour.`,
+    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} attacked you but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
+    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you but your defense won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} of the enemy fell.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted.${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""} You are immune for 1 hour.`,
+    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — but there was no ore to loot.${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""} You are immune for 1 hour.`,
+    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
   logPvpTrainStart: (name) => `Training ${name} started.`,
   logPvpTrainDone: (name, count) =>
     `Training ${name} finished — you now own ${count}.`,
@@ -1100,11 +1108,11 @@ const ru: ServerStrings = {
   logWdPaid: (id, usdt) =>
     `Вывод #${id} завершён — ${usdt} USDT отправлены вручную на кошелёк игрока.`,
   wdNotifyApproved: (usdt) =>
-    `Твой вывод на ${fmtNum(usdt, "ru")} USDT одобрен и обрабатывается.`,
+    `✅ <b>Вывод одобрен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT одобрен</b> и обрабатывается.`,
   wdNotifyPaid: (usdt) =>
-    `Твой вывод на ${fmtNum(usdt, "ru")} USDT оплачен. Проверь кошелёк!`,
+    `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!`,
   nudgeText: (url, remainingPct) =>
-    `Ты не добывал в ASTRA MINING уже 3 дня — твой астероид ждёт тебя! ${remainingPct <= 0 ? "Твоего баланса KT уже хватает — ты можешь вывести USDT прямо сейчас!" : `Осталось всего ${remainingPct}% до вывода USDT!`} Открой игру и продолжи экспедицию.\n${url}`,
+    `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.\n${url}`,
   logWdReject: (id, kt) =>
     `Вывод #${id} отклонён — ${fmtNum(kt, "ru")} KT возвращены на баланс игрока.`,
   logReferralReward: (amount) =>
@@ -1134,17 +1142,17 @@ const ru: ServerStrings = {
   logAmbushFizzled:
     `Пират, следивший за тобой, потерял след — твоя шахта в безопасности.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `${attackerName} атаковал тебя во время бурения, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.`,
+    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения, но твоя защита победила.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя во время бурения и победил (атака ${atk} против защиты ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT.${dead > 0 ? ` ${dead} × ${deadName} погибло.` : ""} Бурение остановлено. У тебя защита на 1 час.`,
+    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя во время бурения и победил (атака ${atk} против защиты ${def}), но добычи не было.${dead > 0 ? ` ${dead} × ${deadName} погибло.` : ""} Бурение остановлено. У тебя защита на 1 час.`,
+    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
+    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя, но твоя защита победила.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} врага погибло.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT.${dead > 0 ? ` ${dead} × ${deadName} погибло.` : ""} У тебя защита на 1 час.`,
+    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}), но добычи не было.${dead > 0 ? ` ${dead} × ${deadName} погибло.` : ""} У тебя защита на 1 час.`,
+    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
   logPvpTrainStart: (name) => `Обучение: ${name} — началось.`,
   logPvpTrainDone: (name, count) =>
     `Обучение: ${name} — готово, теперь у тебя ${count}.`,

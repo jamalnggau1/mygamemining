@@ -205,7 +205,7 @@ export async function createInvoiceLink(
  *  memblokir bot → 403). TIDAK PERNAH throw: pemanggil (aksi game,
  *  cron) tidak boleh gagal hanya karena satu pesan gagal terkirim. */
 export async function sendTelegramMessage(
-  args: { chatId: number; text: string },
+  args: { chatId: number; text: string; parseMode?: "HTML" },
   fetchImpl?: typeof fetch,
 ): Promise<boolean> {
   const r = await callBotApi<true>(
@@ -213,6 +213,11 @@ export async function sendTelegramMessage(
     {
       chat_id: args.chatId,
       text: args.text,
+      // parse_mode is opt-in per message: only the attack/ambush
+      // notifications use HTML (owner 2026-11-30, option A). Every
+      // other auto-message stays plain text, so a stray "<" in a
+      // player name or a WD amount can never break delivery.
+      ...(args.parseMode ? { parse_mode: args.parseMode } : {}),
       reply_markup: {
         inline_keyboard: [
           [{ text: "Mainkan", web_app: { url: WEB_APP_URL } }],

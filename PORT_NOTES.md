@@ -3237,3 +3237,9 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Fixture baru gamestate-log.json (9 entri dari log asli owner) + dump-log.mjs (jalan dengan TZ=Asia/Makassar); render.mjs: 3 cek log baru di kedua kartu.
 - Perhatian: kartu log hanya muncul bila activity.length > 0; fixture plain (0 entri) tidak menampilkan log.
 - Verifikasi: typecheck bersih, suite 211/211, harness 100/100 + 95/95 + 102/102 + 94/94 + 101/101 + 99/99 + 101/101 + log 100/100, boot 6/6. Live: main-BUPDEPKA.js + /api/health 200. Sync 83 entri. Restore tes ke-26 sebelum push (VM restart, /tmp hilang).
+
+## 2026-11-30 — Tombol Selesaikan + teks Daya ramping (commit bd07198, bundle main-26KMVESD.js, LIVE)
+- Tombol Selesaikan Ekspedisi: py-2.5→py-2, text-sm→text-xs, RocketIcon 16→14; teks tombol tidak diubah.
+- lowEnergy dipersingkat di id/en/ru (klausul Tangki O₂ & Baterai Surya dipotong) + font text-sm→text-xs.
+- Fixture baru gamestate-complete.json (allMined=true, energi 3, job=null) + dump-complete.mjs; render.mjs: 2 cek baru.
+- Verifikasi: typecheck bersih, suite 211/211, harness 100/100 + 95/95 + 102/102 + 94/94 + 101/101 + 99/99 + 101/101 + 100/100 + 96/96 (complete), boot 6/6. Live: main-26KMVESD.js + /api/health 200. Sync 84 entri. Restore tes ke-27 (VM fresh tanpa Postgres; apt macet di mirror cogentco — hapus URI-nya dari ubuntu.sources).
