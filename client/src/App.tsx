@@ -1088,19 +1088,19 @@ export function App() {
   const trainReady = data.pvp.training != null && new Date(data.pvp.training.endsAt).getTime() <= Date.now();
   const researchReady = data.pvp.research != null && new Date(data.pvp.research.endsAt).getTime() <= Date.now();
   const tabs: { id: Tab; label: string; icon: ReactNode; badge?: number }[] = [
-    { id: "tambang", label: t("tabMine"), icon: <RocketIcon size={14} /> },
-    { id: "peta", label: t("tabMaps"), icon: <MapIcon size={14} /> },
-    { id: "pasar", label: t("tabMarket"), icon: <SatelliteIcon size={14} />, badge: totalOreQty > 0 ? totalOreQty : undefined },
-    { id: "wd", label: t("tabWd"), icon: <GemIcon size={14} /> },
-    { id: "misi", label: t("tabMisi"), icon: <GiftIcon size={14} />, badge: p.canClaimDailyBonus ? 1 : undefined },
-    { id: "hangar", label: t("tabTroops"), icon: <SwordsIcon size={14} />, badge: trainReady ? 1 : undefined },
-    { id: "lab", label: t("tabLab"), icon: <BookIcon size={14} />, badge: researchReady ? 1 : undefined },
+    { id: "tambang", label: t("tabMine"), icon: <RocketIcon size={20} /> },
+    { id: "peta", label: t("tabMaps"), icon: <MapIcon size={20} /> },
+    { id: "pasar", label: t("tabMarket"), icon: <SatelliteIcon size={20} />, badge: totalOreQty > 0 ? totalOreQty : undefined },
+    { id: "wd", label: t("tabWd"), icon: <GemIcon size={20} /> },
+    { id: "misi", label: t("tabMisi"), icon: <GiftIcon size={20} />, badge: p.canClaimDailyBonus ? 1 : undefined },
+    { id: "hangar", label: t("tabTroops"), icon: <SwordsIcon size={20} />, badge: trainReady ? 1 : undefined },
+    { id: "lab", label: t("tabLab"), icon: <BookIcon size={20} />, badge: researchReady ? 1 : undefined },
   ];
   // Tab Kendali hanya untuk pemilik — pemain biasa tidak pernah
   // melihatnya (server tetap yang menegakkan: aksi Kendali ditolak
   // untuk non-admin walau tab-nya dipanggil langsung).
   if (p.isAdmin) {
-    tabs.push({ id: "admin", label: t("tabAdmin"), icon: <DishIcon size={14} />, badge: adminCount > 0 ? adminCount : undefined });
+    tabs.push({ id: "admin", label: t("tabAdmin"), icon: <DishIcon size={20} />, badge: adminCount > 0 ? adminCount : undefined });
   }
 
   return (
@@ -1143,7 +1143,7 @@ export function App() {
         </div>
       </div>
 
-      <main className="mx-auto max-w-3xl px-3 pb-8">
+      <main className="mx-auto max-w-3xl px-3 pb-28">
         <div className="-mt-1 space-y-3">
           {/* Panel saldo — panel neon (redesain 2026-11-24) */}
           <section className="panel-neon p-3">
@@ -1203,8 +1203,25 @@ export function App() {
           </div>
         </div>
 
-        <nav aria-label={t("navLabel")} className="sticky top-0 z-20 mt-3 grid grid-cols-4 gap-1.5 bg-[var(--bg)]/95 py-1.5 backdrop-blur">
-          {tabs.map((t) => (<button key={t.id} type="button" onClick={() => setTab(t.id)} aria-pressed={tab === t.id} className={`btn-press relative inline-flex min-h-8 w-full min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 py-1 text-center text-[11px] font-bold leading-tight ${tab === t.id ? "bg-cyan-400 text-black" : "bg-[var(--surface)] text-[var(--text)] border border-[var(--border)]"}`}><span className="shrink-0">{t.icon}</span><span className="min-w-0">{t.label}</span>{t.badge != null && (<span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold text-white">{t.badge}</span>)}</button>))}
+        {/* Nav bawah tetap (owner 2026-11-30): dipindah ke bawah ala
+            screenshot game lain yang dikirimnya — latar TIDAK
+            ditiru. Heksagonal DITOLAK owner 2026-11-30 ("jelek",
+            melebar di pratinjau): tombolnya BULAT (rounded) seperti
+            nav lama. Aktif = emas, nonaktif = cyan. Satu baris
+            7 tombol (8 untuk admin). */}
+        <nav aria-label={t("navLabel")} className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[var(--bg)]/90 backdrop-blur">
+          <div className="mx-auto flex max-w-3xl gap-1 px-2 pb-safe pt-1.5">
+            {tabs.map((tb) => {
+              const active = tab === tb.id;
+              return (<button key={tb.id} type="button" onClick={() => setTab(tb.id)} aria-pressed={active} className={`btn-press relative h-14 min-w-0 flex-1 rounded-xl border ${active ? "border-amber-400/80 bg-[#2b2108] shadow-[0_0_12px_rgba(251,191,36,0.35)]" : "border-cyan-400/40 bg-[#0b1b2e] shadow-[0_0_8px_rgba(34,211,238,0.2)]"}`}>
+                <span className="relative flex h-full flex-col items-center justify-center gap-0.5 px-0.5">
+                  <span className={active ? "text-amber-300" : "text-cyan-300"}>{tb.icon}</span>
+                  <span className={`max-w-full truncate text-[9px] font-bold leading-none ${active ? "text-amber-200" : "text-slate-200"}`}>{tb.label}</span>
+                </span>
+                {tb.badge != null && (<span className="absolute -right-0.5 -top-1 z-10 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold text-white">{tb.badge}</span>)}
+              </button>);
+            })}
+          </div>
         </nav>
 
         {banner && (<div key={bannerId} role="status" className={`banner-in mt-3 rounded-xl border px-3 py-2.5 text-sm font-semibold ${banner.kind === "good" ? "border-emerald-500/40 bg-emerald-500/15" : banner.kind === "bad" ? "border-red-500/40 bg-red-500/15" : "border-[var(--border)] bg-[var(--surface)]"}`}>{banner.text}</div>)}
