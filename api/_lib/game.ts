@@ -2332,11 +2332,23 @@ export async function resolveDueAmbush(
   job.ambushMarkAt = undefined;
   job.ambushMarkLogged = undefined;
   p.pvpShieldUntil = shieldUntil;
-  p.job = JSON.stringify(job);
-  await db
-    .update(schema.player)
-    .set({ job: p.job, pvpShieldUntil: shieldUntil })
-    .where(eq(schema.player.id, p.id));
+  if (!defended) {
+    // Kalah: bor BERHENTI (2026-11-30, owner) — Perompak mengganggu
+    // operasi. Job dibatalkan; urat belum ditambang (vein.mined
+    // tetap false) jadi bisa dibor ulang; energi yang sudah dipakai
+    // tidak kembali.
+    p.job = null;
+    await db
+      .update(schema.player)
+      .set({ job: null, pvpShieldUntil: shieldUntil })
+      .where(eq(schema.player.id, p.id));
+  } else {
+    p.job = JSON.stringify(job);
+    await db
+      .update(schema.player)
+      .set({ job: p.job, pvpShieldUntil: shieldUntil })
+      .where(eq(schema.player.id, p.id));
+  }
   // Notifikasi Telegram ke pemain yang diserang (2026-11-29, owner:
   // serangan penyergapan hanya terlihat di log, tidak ada pesan
   // masuk): seperti notifikasi diserang PvP — best-effort, dalam
@@ -3034,6 +3046,10 @@ export const gameActions = {
       // state tiap 5 dtk, jadi serangan muncul ≤5 dtk setelah waktunya.
       if (job) {
         await resolveDueAmbush(db, p, job, expeditionZone(exp, p.currentZone), lang);
+        // Bila serangan berakhir kalah, bor DIBATALKAN (2026-11-30)
+        // — resolveDueAmbush mengosongkan p.job; baca ulang supaya
+        // respons ini langsung menunjukkan tidak ada job berjalan.
+        job = parseJob(p.job);
       }
       const invRows = await db
         .select()
