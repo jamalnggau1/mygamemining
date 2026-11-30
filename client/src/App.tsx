@@ -22,6 +22,7 @@ import kuiperImg from "./assets/map-kuiper.webp";
 import ktLogoImg from "./assets/kt-logo.webp";
 import droneAttackImg from "./assets/drone-serbu.webp";
 import droneDefenseImg from "./assets/drone-perisai.webp";
+import dungeonGuardianImg from "./assets/dungeon-guardian.webp";
 import oreRegolithImg from "./assets/ores/ore-regolith.webp";
 import oreKondritImg from "./assets/ores/ore-kondrit.webp";
 import oreBesinikelImg from "./assets/ores/ore-besinikel.webp";
@@ -1123,7 +1124,9 @@ export function App() {
     onSuccess: (r) => {
       if (!r.ok) { showResult(false, r.error, ""); refresh(); return; }
       if (r.won) fireBurst("rare");
-      showResult(true, null, r.won ? t("dungeonChallengeWin") : t("dungeonChallengeLose", { dead: r.dead }));
+      showResult(true, null, r.won
+        ? (r.defenderIsGuardian ? t("dungeonGuardianWin") : t("dungeonChallengeWin"))
+        : (r.defenderIsGuardian ? t("dungeonGuardianLose", { dead: r.dead }) : t("dungeonChallengeLose", { dead: r.dead })));
       refresh();
     },
   });
@@ -1702,6 +1705,7 @@ function logIcon(kind: string): { icon: ReactNode; box: string } {
     case "pvp_loot": return { icon: <CoinIcon size={15} />, box: "bg-orange-400/10 text-orange-300" };
     case "dungeon_prize": return { icon: <CoinIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
     case "dungeon_displaced": return { icon: <SwordsIcon size={15} />, box: "bg-red-400/10 text-red-300" };
+    case "dungeon_guardian": return { icon: <SwordsIcon size={15} />, box: "bg-red-400/10 text-red-300" };
     case "sell": return { icon: <CoinIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
     case "daily_bonus": return { icon: <GiftIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
     case "channel_bonus": return { icon: <UsersIcon size={15} />, box: "bg-cyan-400/10 text-cyan-300" };
@@ -1773,6 +1777,20 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDun
         <p className="mt-3 text-xs leading-snug text-[var(--dim)]">{t("sectorHowTo")}</p>
         {jobActive && (<p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200"><span className="mt-0.5 shrink-0"><AlertIcon size={15} /></span> {t("mapsJobActive")}</p>)}
       </div>
+      {/* Dungeon mingguan "Gua Kegelapan" (2026-11-30): kartu gelap di
+       *  ATAS Peta 1 (paling atas daftar, mudah kelihatan), border
+       *  merah; ketuk → layar arena fullscreen sendiri (bukan nav
+       *  bawah). Gambar Penjaga Gua di samping kiri. */}
+      <button type="button" onClick={onOpenDungeon} className="btn-press flex w-full items-center gap-3 rounded-2xl border border-red-500/60 bg-[#1a0505] p-3 text-left">
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-16 w-16 shrink-0 rounded-xl border border-red-500/50 object-cover object-top" />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
+          <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
+          <span className="mt-1 block text-xs font-bold text-red-300">{data.dungeon.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(data.dungeon.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(data.dungeon.nextOpensAt).getTime(), now) })}</span>
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : data.dungeon.guardian.alive ? t("dungeonGuardianAlive", { power: data.dungeon.guardian.power }) : t("dungeonGuardianEmpty")}</span>
+        </span>
+        <ChevronRightIcon size={18} />
+      </button>
       {data.maps.map((m) => {
         const img = MAP_IMAGES[m.image] ?? asteroidImg;
         return (
@@ -1828,19 +1846,6 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDun
           </article>
         );
       })}
-      {/* Dungeon mingguan "Gua Kegelapan" (2026-11-30): kartu gelap di
-       *  bawah 5 peta tambang, border merah; ketuk → layar arena
-       *  fullscreen sendiri (bukan nav bawah). */}
-      <button type="button" onClick={onOpenDungeon} className="btn-press flex w-full items-center gap-3 rounded-2xl border border-red-500/60 bg-[#1a0505] p-3 text-left">
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-red-500/50 bg-red-500/20 text-red-400"><FlameIcon size={26} /></span>
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
-          <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
-          <span className="mt-1 block text-xs font-bold text-red-300">{data.dungeon.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(data.dungeon.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(data.dungeon.nextOpensAt).getTime(), now) })}</span>
-          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : t("dungeonHolderEmpty")}</span>
-        </span>
-        <ChevronRightIcon size={18} />
-      </button>
       {!p.premium.active && (
         <button type="button" onClick={onGoPremium} className="btn-press flex w-full items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-2 text-left">
           <span className="text-amber-300"><CrownIcon size={20} /></span>
@@ -1886,8 +1891,17 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${d.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{d.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span>
         </div>
         <p className="mt-1 text-xs font-bold text-red-300">{d.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(d.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(d.nextOpensAt).getTime(), now) })}</p>
-        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderPower", { power: d.holder.defensePower })}` : t("dungeonHolderEmpty")}</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderPower", { power: d.holder.defensePower })}` : d.guardian.alive ? t("dungeonGuardianAlive", { power: d.guardian.power }) : t("dungeonGuardianEmpty")}</p>
         {mine?.isHolder && (<p className="mt-1 text-xs font-bold text-emerald-300">{t("dungeonYouHold")}</p>)}
+      </div>
+      {/* Panel Penjaga Gua (2026-11-30): gambar monster di samping kiri. */}
+      <div className="flex items-center gap-3 rounded-2xl border border-red-500/50 bg-[#1a0505] p-3">
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-20 w-20 shrink-0 rounded-xl border border-red-500/50 object-cover object-top" />
+        <div className="min-w-0">
+          <p className="font-display text-sm text-red-100">{t("dungeonGuardianName")}</p>
+          <p className="mt-0.5 text-xs font-bold text-red-300">{t("dungeonGuardianPower", { power: d.guardian.power })}</p>
+          <p className="mt-0.5 text-xs text-red-200/80">{d.guardian.alive ? t("dungeonGuardianHint") : t("dungeonGuardianDead")}</p>
+        </div>
       </div>
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <h3 className="font-display text-sm">{t("dungeonMyTroops")}</h3>
@@ -1908,8 +1922,8 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
             <button type="button" onClick={() => { onDeploy({ attack: depAttack, defense: depDefense }); setDepAttack(0); setDepDefense(0); }} disabled={busy || (depAttack === 0 && depDefense === 0)} className="btn-press w-full rounded-xl bg-red-500 px-4 py-2 font-bold text-white disabled:opacity-40">{t("dungeonDeployBtn")}</button>
           </div>
         )}
-        {d.open && d.holder && !mine?.isHolder && mine && mine.attack > 0 && (
-          <button type="button" onClick={onChallenge} disabled={busy} className="btn-press mt-2 w-full rounded-xl border border-red-400/60 bg-red-500/20 px-4 py-2 font-bold text-red-200 disabled:opacity-40">{t("dungeonChallengeBtn")}</button>
+        {d.open && !mine?.isHolder && mine && mine.attack > 0 && (d.holder || d.guardian.alive) && (
+          <button type="button" onClick={onChallenge} disabled={busy} className="btn-press mt-2 w-full rounded-xl border border-red-400/60 bg-red-500/20 px-4 py-2 font-bold text-red-200 disabled:opacity-40">{d.holder ? t("dungeonChallengeBtn") : t("dungeonChallengeGuardianBtn")}</button>
         )}
         {mine && (mine.attack > 0 || mine.defense > 0) && (
           <button type="button" onClick={onWithdraw} disabled={busy} className="btn-press mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-2 font-bold disabled:opacity-40">{t("dungeonWithdrawBtn")}</button>

@@ -411,6 +411,21 @@ export const dungeonDeployment = pgTable(
   ],
 );
 
+// Penjaga Gua dungeon (2026-11-30, migrasi 0016): satu baris per
+// minggu — apakah Penjaga Gua minggu itu sudah kalah. Penjaga TIDAK
+// kembali: sekali kalah, dungeon kosong tanpa penjaga sampai minggu
+// baru. Baris DIHAPUS saat settlement minggu itu (minggu baru mulai
+// dengan penjaga hidup lagi).
+export const dungeonWeek = pgTable("dungeon_week", {
+  weekStart: timestamp("week_start", {
+    withTimezone: true,
+    mode: "date",
+  })
+    .primaryKey()
+    .notNull(),
+  guardianDefeated: boolean("guardian_defeated").notNull().default(false),
+});
+
 // Referral (2026-11-20): satu baris per pemain yang diundang —
 // siapa pengundangnya, siapa yang diundang, dan apakah hadiah 10 KT
 // sudah dibayarkan. Atribusi dicatat sekali saat pemain baru dibuat

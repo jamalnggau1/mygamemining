@@ -1316,7 +1316,7 @@ async function logActivity(
 // that moves KT, upgrades or Premium). Selling belongs to the economy
 // stream, expeditions to the mission stream — classified here from the
 // stored kind so old rows split correctly too.
-const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend", "pvp_ambush", "dungeon_displaced"]);
+const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend", "pvp_ambush", "dungeon_displaced", "dungeon_guardian"]);
 function activityCategory(kind: string): "mission" | "economy" {
   return MISSION_KINDS.has(kind) ? "mission" : "economy";
 }
@@ -1856,6 +1856,14 @@ export function pvpCasualties(count: number, level: number): number {
 // 20%, Lv5 60%) — level tinggi membunuh lebih banyak. Kill pemenang
 // += korban. Hadiah: juara 1 (penempati saat penutupan) +500 KT;
 // juara 2–5 = 4 pembunuh terbanyak di luar juara 1, 1 kill = 1 KT.
+// Penjaga Gua (2026-11-30, migrasi 0016): monster NPC kekuatan 50,
+// level 3, hanya bertahan. Dungeon kosong di awal minggu DIJAGA
+// penjaga — deploy tidak langsung menempati; Serbu terdeploy harus
+// mengalahkan penjaga dulu (challenge tanpa holder). Menang →
+// penjaga kalah minggu itu + jadi penempati (tanpa kill); kalah →
+// 40% Serbu gugur, penjaga tetap hidup. Penjaga TIDAK kembali:
+// penempati yang menarik semua pasukan meninggalkan gua kosong
+// tanpa penjaga, deploy berikutnya langsung menempati.
 // Settlement MALAS (tanpa cron — CRON_SECRET belum terkonfirmasi):
 // minggu lalu diselesaikan saat getGameState/action dungeon pertama
 // kali dipanggil setelah jendela berakhir. Pasukan terdeploy KELUAR
@@ -1869,6 +1877,12 @@ export const DUNGEON_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const DUNGEON_PRIZE_FIRST_KT = 500;
 /** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
 export const DUNGEON_KILL_KT = 1;
+/** Kekuatan Penjaga Gua (monster NPC, hanya bertahan — tidak pernah
+ *  menyerang). Butuh 6 Serbu Lv1 (60) atau setara untuk mengalahkannya. */
+export const DUNGEON_GUARDIAN_POWER = 50;
+/** Level Penjaga Gua untuk rumus korban: Lv3 → yang kalah lawan
+ *  penjaga kehilangan 40% Serbu penyerang (min 1). */
+export const DUNGEON_GUARDIAN_LEVEL = 3;
 /** WITA = UTC+8 tetap, tanpa DST. */
 const WITA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -1949,6 +1963,44 @@ async function loadDungeonDeployments(
   }
 }
 
+/** Apakah Penjaga Gua minggu ini sudah kalah. Baris tidak ada =
+ *  penjaga masih hidup. Migrasi 0016 belum jalan → penjaga dianggap
+ *  hidup (fail-closed: deploy tidak langsung menempati). */
+async function isDungeonGuardianDefeated(
+  db: Db,
+  weekStart: Date,
+): Promise<boolean> {
+  try {
+    const rows = await db
+      .select()
+      .from(schema.dungeonWeek)
+      .where(eq(schema.dungeonWeek.weekStart, weekStart));
+    return rows[0]?.guardianDefeated ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Menandai Penjaga Gua minggu ini sudah kalah (sekali kalah, tidak
+ *  kembali sampai minggu baru). Gagal diam-diam bila migrasi 0016
+ *  belum jalan — penempati tetap tercatat lewat deployment. */
+async function markDungeonGuardianDefeated(
+  db: Db,
+  weekStart: Date,
+): Promise<void> {
+  try {
+    await db
+      .insert(schema.dungeonWeek)
+      .values({ weekStart, guardianDefeated: true })
+      .onConflictDoUpdate({
+        target: [schema.dungeonWeek.weekStart],
+        set: { guardianDefeated: true },
+      });
+  } catch {
+    // migrasi 0016 belum jalan
+  }
+}
+
 /** Menggeser jumlah pasukan camp satu jenis (delta negatif = keluar
  *  ke dungeon; positif = pulang). */
 async function adjustCampTroops(
@@ -2006,6 +2058,15 @@ async function saveDungeonDeployment(
  *  tidak mendapat baris dan tidak membayar ganda (pola yang sama
  *  dengan claim pending→rewarded di payReferralRewardIfPending). */
 async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
+  // Minggu baru mulai dengan penjaga hidup lagi — hapus baris minggu
+  // ini (juga bila minggu itu tidak ada deployment sama sekali).
+  try {
+    await db
+      .delete(schema.dungeonWeek)
+      .where(eq(schema.dungeonWeek.weekStart, weekStart));
+  } catch {
+    // migrasi 0016 belum jalan
+  }
   let deps: DungeonDeployment[];
   try {
     const deleted = await db
@@ -3266,6 +3327,10 @@ export const gameActions = {
             defensePower: z.number(),
           })
           .nullable(),
+        guardian: z.object({
+          alive: z.boolean(),
+          power: z.number(),
+        }),
         myDeployment: z
           .object({
             attack: z.number(),
@@ -3496,6 +3561,10 @@ export const gameActions = {
       const dungeonHolderTroops = dungeonHolderDep
         ? await loadTroops(db, dungeonHolderDep.playerId)
         : null;
+      const dungeonGuardianDefeated = await isDungeonGuardianDefeated(
+        db,
+        dungeonWeek,
+      );
       const dungeonState = {
         open: dungeonOpen,
         weekStart: dungeonWeek.toISOString(),
@@ -3536,6 +3605,10 @@ export const gameActions = {
               ),
             }
           : null,
+        guardian: {
+          alive: !dungeonGuardianDefeated,
+          power: DUNGEON_GUARDIAN_POWER,
+        },
         leaderboard: [...dungeonDeps]
           .sort((a, b) => b.kills - a.kills || a.playerId - b.playerId)
           .slice(0, 5)
@@ -4943,7 +5016,7 @@ export const gameActions = {
 
   dungeonDeploy: defineGameAction({
     description:
-      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. The first deployment while the dungeon is empty occupies it without a battle. Reinforcing while already deployed just adds troops.",
+      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. While the Guardian of the Cave still lives, deploying does NOT occupy the cave — the deployed Attack Drones must defeat the Guardian (power 50) via dungeonChallenge first. Once the Guardian is defeated for the week, deploying into an empty cave occupies it at once. Reinforcing while already holding keeps the hold.",
     request: z.object({
       attack: z.number().int().min(0).max(TROOP_MAX_COUNT),
       defense: z.number().int().min(0).max(TROOP_MAX_COUNT),
@@ -5004,9 +5077,11 @@ export const gameActions = {
       await adjustCampTroops(db, p.id, "defense", -args.defense);
       mine.attack += args.attack;
       mine.defense += args.defense;
-      // Dungeon kosong → deploy pertama langsung menempati (tanpa
-      // pertempuran). Perkuat saat sudah menempati = tetap menempati.
-      if (!holder) mine.isHolder = true;
+      // Dungeon kosong + penjaga sudah kalah minggu ini → deploy
+      // langsung menempati. Penjaga masih hidup → pasukan masuk tapi
+      // BELUM menempati: harus kalahkan penjaga dulu (challenge).
+      if (!holder && (await isDungeonGuardianDefeated(db, weekStart)))
+        mine.isHolder = true;
       await saveDungeonDeployment(db, mine);
       const holderId = mine.isHolder ? p.id : (holder?.playerId ?? null);
       const holderRow =
@@ -5029,13 +5104,14 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. Deterministic — higher power wins, a tie goes to the holder. The loser takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count. If the challenger wins, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (power 50, defense only) — winning it occupies the cave for the week, losing it costs 40% of the attacking Attack Drones and the Guardian stays alive. Deterministic — higher power wins, a tie goes to the defender. The loser takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count (Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
       attackerPower: z.number(),
       defenderPower: z.number(),
       defenderName: z.string().nullable(),
+      defenderIsGuardian: z.boolean(),
       dead: z.number(),
       myKills: z.number(),
       isHolder: z.boolean(),
@@ -5052,6 +5128,7 @@ export const gameActions = {
         attackerPower: 0,
         defenderPower: 0,
         defenderName: null as string | null,
+        defenderIsGuardian: false,
         dead: 0,
         myKills: 0,
         isHolder: false,
@@ -5064,7 +5141,74 @@ export const gameActions = {
       const mine = deps.find((d) => d.playerId === p.id) ?? null;
       if (!mine || mine.attack <= 0) return fail(S.errDungeonNoAttack);
       const holder = deps.find((d) => d.isHolder) ?? null;
-      if (!holder) return fail(S.errDungeonNoHolder);
+      if (!holder) {
+        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC,
+        // kekuatan 50, hanya bertahan). Penjaga sudah kalah minggu
+        // ini → tidak ada yang bisa diserang ("kirim pasukan dulu").
+        if (await isDungeonGuardianDefeated(db, weekStart))
+          return fail(S.errDungeonNoHolder);
+        const myTroops = await loadTroops(db, p.id);
+        const attackerPower = troopPower(mine.attack, myTroops.attack.level);
+        const defenderPower = DUNGEON_GUARDIAN_POWER;
+        const won = attackerPower > defenderPower; // seri = penjaga bertahan
+        const defenderName = S.dungeonGuardianName;
+        if (won) {
+          // Penjaga kalah untuk minggu ini — TIDAK memberi kill
+          // (bukan kill pemain); penantang jadi penempati.
+          await markDungeonGuardianDefeated(db, weekStart);
+          mine.isHolder = true;
+          await saveDungeonDeployment(db, mine);
+          await logActivity(
+            db,
+            p.id,
+            "dungeon_guardian",
+            S.logDungeonGuardianWin(attackerPower, defenderPower),
+            null,
+          );
+          return {
+            ok: true,
+            error: null,
+            won: true,
+            attackerPower,
+            defenderPower,
+            defenderName,
+            defenderIsGuardian: true,
+            dead: 0,
+            myKills: mine.kills,
+            isHolder: true,
+          };
+        }
+        // Kalah: korban di Serbu-ku (40% — penjaga level 3); sisanya
+        // pulang ke camp. Penjaga tetap hidup dan tidak dapat kill.
+        const dead = dungeonCasualties(
+          mine.attack,
+          DUNGEON_GUARDIAN_LEVEL,
+        );
+        const attackLeft = mine.attack - dead;
+        if (attackLeft > 0)
+          await adjustCampTroops(db, p.id, "attack", attackLeft);
+        mine.attack = 0;
+        await saveDungeonDeployment(db, mine);
+        await logActivity(
+          db,
+          p.id,
+          "dungeon_guardian",
+          S.logDungeonGuardianLose(dead, attackerPower, defenderPower),
+          null,
+        );
+        return {
+          ok: true,
+          error: null,
+          won: false,
+          attackerPower,
+          defenderPower,
+          defenderName,
+          defenderIsGuardian: true,
+          dead,
+          myKills: mine.kills,
+          isHolder: false,
+        };
+      }
       if (holder.playerId === p.id)
         return fail(S.errDungeonAlreadyHolder);
       const holderRow = await loadPlayerRowOrNull(db, holder.playerId);
@@ -5132,6 +5276,7 @@ export const gameActions = {
           attackerPower,
           defenderPower,
           defenderName,
+          defenderIsGuardian: false,
           dead,
           myKills: mine.kills,
           isHolder: true,
@@ -5158,6 +5303,7 @@ export const gameActions = {
         attackerPower,
         defenderPower,
         defenderName,
+        defenderIsGuardian: false,
         dead,
         myKills: mine.kills,
         isHolder: false,
