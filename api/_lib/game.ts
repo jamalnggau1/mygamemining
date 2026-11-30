@@ -1316,7 +1316,7 @@ async function logActivity(
 // that moves KT, upgrades or Premium). Selling belongs to the economy
 // stream, expeditions to the mission stream — classified here from the
 // stored kind so old rows split correctly too.
-const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend", "pvp_ambush"]);
+const MISSION_KINDS = new Set(["scan", "jam", "rare_find", "expedition_bonus", "travel", "hull_damage", "pvp_attack", "pvp_defend", "pvp_ambush", "dungeon_displaced"]);
 function activityCategory(kind: string): "mission" | "economy" {
   return MISSION_KINDS.has(kind) ? "mission" : "economy";
 }
@@ -1847,6 +1847,276 @@ export function pvpCasualties(count: number, level: number): number {
   );
 }
 
+// --- Dungeon Mingguan "Gua Kegelapan" (2026-11-30) -------------------
+// Peta ke-6 khusus perang: buka tiap akhir pekan (Sabtu 00:00 –
+// Minggu 23:59 WITA), king-of-the-hill. Pasukan DUA-DUANYA: Serbu =
+// menyerang (Serbu penantang vs Perisai penempati), Perisai =
+// bertahan. Seri = penempati bertahan (keuntungan kandang, sama
+// seperti PvP). Korban dungeon = 10% + 10% × level pemenang (Lv1
+// 20%, Lv5 60%) — level tinggi membunuh lebih banyak. Kill pemenang
+// += korban. Hadiah: juara 1 (penempati saat penutupan) +500 KT;
+// juara 2–5 = 4 pembunuh terbanyak di luar juara 1, 1 kill = 1 KT.
+// Settlement MALAS (tanpa cron — CRON_SECRET belum terkonfirmasi):
+// minggu lalu diselesaikan saat getGameState/action dungeon pertama
+// kali dipanggil setelah jendela berakhir. Pasukan terdeploy KELUAR
+// dari camp — tidak menjaga markas (tradeoff).
+
+/** Durasi jendela buka: Sabtu 00:00 – Minggu 23:59 WITA = 48 jam. */
+export const DUNGEON_WINDOW_MS = 48 * 60 * 60 * 1000;
+/** Jarak antar pembukaan mingguan. */
+export const DUNGEON_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Hadiah juara 1 (penempati saat penutupan). */
+export const DUNGEON_PRIZE_FIRST_KT = 500;
+/** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
+export const DUNGEON_KILL_KT = 1;
+/** WITA = UTC+8 tetap, tanpa DST. */
+const WITA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Test seam (pola setBotFetchForTests): tes mengunci "sekarang" ke
+ *  Sabtu/Minggu/Senin tertentu supaya jendela bisa diuji kapan saja
+ *  — produksi selalu Date.now(). */
+let dungeonNowOverride: number | null = null;
+export function setDungeonNowForTests(ms: number | null): void {
+  dungeonNowOverride = ms;
+}
+function dungeonNow(): number {
+  return dungeonNowOverride ?? Date.now();
+}
+
+/** Sabtu 00:00 WITA terakhir pada/sebelum `nowMs` (awal minggu
+ *  dungeon berjalan). */
+export function dungeonWeekStart(nowMs: number): Date {
+  const wita = new Date(nowMs + WITA_OFFSET_MS);
+  const daysSinceSat = (wita.getUTCDay() + 1) % 7; // Sab=0 … Jum=6
+  const satUtcMs = Date.UTC(
+    wita.getUTCFullYear(),
+    wita.getUTCMonth(),
+    wita.getUTCDate() - daysSinceSat,
+    0,
+    0,
+    0,
+  );
+  return new Date(satUtcMs - WITA_OFFSET_MS);
+}
+
+/** Apakah jendela dungeon sedang buka pada `nowMs`. */
+export function dungeonWindowOpenAt(nowMs: number): boolean {
+  const start = dungeonWeekStart(nowMs).getTime();
+  return nowMs >= start && nowMs < start + DUNGEON_WINDOW_MS;
+}
+
+/** Korban dungeon yang kalah: (10% + 10% × level pemenang) dari
+ *  jumlah yang kalah, dibulatkan, minimal 1 bila punya pasukan —
+ *  Lv1 membunuh 20%, Lv3 40%, Lv5 60%. */
+export function dungeonCasualties(
+  loserCount: number,
+  winnerLevel: number,
+): number {
+  if (loserCount <= 0) return 0;
+  const pct = 0.1 + 0.1 * Math.max(1, winnerLevel);
+  return Math.min(loserCount, Math.max(1, Math.round(loserCount * pct)));
+}
+
+export type DungeonDeployment = {
+  playerId: number;
+  weekStart: Date;
+  attack: number;
+  defense: number;
+  kills: number;
+  isHolder: boolean;
+};
+
+async function loadDungeonDeployments(
+  db: Db,
+  weekStart: Date,
+): Promise<DungeonDeployment[]> {
+  try {
+    const rows = await db
+      .select()
+      .from(schema.dungeonDeployment)
+      .where(eq(schema.dungeonDeployment.weekStart, weekStart));
+    return rows.map((r) => ({
+      playerId: r.playerId,
+      weekStart: r.weekStart,
+      attack: r.attack,
+      defense: r.defense,
+      kills: r.kills,
+      isHolder: r.isHolder,
+    }));
+  } catch {
+    // Migrasi 0015 belum jalan — tidak ada dungeon, game tetap jalan.
+    return [];
+  }
+}
+
+/** Menggeser jumlah pasukan camp satu jenis (delta negatif = keluar
+ *  ke dungeon; positif = pulang). */
+async function adjustCampTroops(
+  db: Db,
+  playerId: number,
+  kind: TroopKind,
+  delta: number,
+): Promise<void> {
+  if (delta === 0) return;
+  const troops = await loadTroops(db, playerId);
+  const cur = troops[kind];
+  const newCount = Math.max(0, cur.count + delta);
+  await db
+    .insert(schema.pvpTroops)
+    .values({ playerId, kind, count: newCount, level: cur.level })
+    .onConflictDoUpdate({
+      target: [schema.pvpTroops.playerId, schema.pvpTroops.kind],
+      set: { count: newCount },
+    });
+}
+
+/** Menyimpan deployment (upsert per pemain+minggu). */
+async function saveDungeonDeployment(
+  db: Db,
+  dep: DungeonDeployment,
+): Promise<void> {
+  await db
+    .insert(schema.dungeonDeployment)
+    .values({
+      playerId: dep.playerId,
+      weekStart: dep.weekStart,
+      attack: dep.attack,
+      defense: dep.defense,
+      kills: dep.kills,
+      isHolder: dep.isHolder,
+    })
+    .onConflictDoUpdate({
+      target: [
+        schema.dungeonDeployment.playerId,
+        schema.dungeonDeployment.weekStart,
+      ],
+      set: {
+        attack: dep.attack,
+        defense: dep.defense,
+        kills: dep.kills,
+        isHolder: dep.isHolder,
+      },
+    });
+}
+
+/** Menyelesaikan SATU minggu dungeon yang jendelanya sudah berakhir:
+ *  hadiah dibayar, pasukan pulang, baris deployment dihapus.
+ *  Klaim atomik: DELETE … RETURNING mengembalikan hanya baris yang
+ *  DIHAPUS panggilan ini — bila dua panggilan balapan, yang kedua
+ *  tidak mendapat baris dan tidak membayar ganda (pola yang sama
+ *  dengan claim pending→rewarded di payReferralRewardIfPending). */
+async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
+  let deps: DungeonDeployment[];
+  try {
+    const deleted = await db
+      .delete(schema.dungeonDeployment)
+      .where(eq(schema.dungeonDeployment.weekStart, weekStart))
+      .returning();
+    deps = deleted.map((r) => ({
+      playerId: r.playerId,
+      weekStart: r.weekStart,
+      attack: r.attack,
+      defense: r.defense,
+      kills: r.kills,
+      isHolder: r.isHolder,
+    }));
+  } catch {
+    return; // migrasi 0015 belum jalan
+  }
+  if (deps.length === 0) return; // sudah diselesaikan (balapan)
+  const holder = deps.find((d) => d.isHolder) ?? null;
+  // Juara 1 = penempati saat penutupan: +500 KT.
+  if (holder) {
+    const row = await loadPlayerRowOrNull(db, holder.playerId);
+    if (row) {
+      await db
+        .update(schema.player)
+        .set({
+          ktBalance: roundKt(row.ktBalance + DUNGEON_PRIZE_FIRST_KT),
+          totalKtEarned: roundKt(
+            row.totalKtEarned + DUNGEON_PRIZE_FIRST_KT,
+          ),
+        })
+        .where(eq(schema.player.id, row.id));
+      const lang = normalizeLang(row.language ?? "id");
+      const S = serverStrings(lang);
+      await logActivity(
+        db,
+        row.id,
+        "dungeon_prize",
+        S.logDungeonPrizeFirst(DUNGEON_PRIZE_FIRST_KT),
+        DUNGEON_PRIZE_FIRST_KT,
+      );
+      await notifyPlayer(
+        row.telegramId,
+        S.dungeonNotifyPrizeFirst(DUNGEON_PRIZE_FIRST_KT),
+        "HTML",
+      );
+    }
+  }
+  // Juara 2–5 = 4 pembunuh terbanyak DI LUAR juara 1, kill > 0:
+  // 1 kill = 1 KT. Seri kill = id pemain terkecil dulu (deterministik).
+  const byKills = [...deps].sort(
+    (a, b) => b.kills - a.kills || a.playerId - b.playerId,
+  );
+  const killWinners = byKills
+    .filter((d) => d.playerId !== holder?.playerId && d.kills > 0)
+    .slice(0, 4);
+  for (let i = 0; i < killWinners.length; i++) {
+    const dep = killWinners[i]!;
+    const prizeKt = dep.kills * DUNGEON_KILL_KT;
+    const row = await loadPlayerRowOrNull(db, dep.playerId);
+    if (!row) continue;
+    await db
+      .update(schema.player)
+      .set({
+        ktBalance: roundKt(row.ktBalance + prizeKt),
+        totalKtEarned: roundKt(row.totalKtEarned + prizeKt),
+      })
+      .where(eq(schema.player.id, row.id));
+    const lang = normalizeLang(row.language ?? "id");
+    const S = serverStrings(lang);
+    await logActivity(
+      db,
+      row.id,
+      "dungeon_prize",
+      S.logDungeonPrizeKills(i + 2, dep.kills, prizeKt),
+      prizeKt,
+    );
+    await notifyPlayer(
+      row.telegramId,
+      S.dungeonNotifyPrizeKills(i + 2, dep.kills, prizeKt),
+      "HTML",
+    );
+  }
+  // Semua pasukan terdeploy pulang ke camp — minggu baru mulai bersih.
+  for (const dep of deps) {
+    if (dep.attack > 0)
+      await adjustCampTroops(db, dep.playerId, "attack", dep.attack);
+    if (dep.defense > 0)
+      await adjustCampTroops(db, dep.playerId, "defense", dep.defense);
+  }
+}
+
+/** Settlement MALAS: selesaikan semua minggu yang jendelanya sudah
+ *  berakhir dan masih punya deployment. Dipanggil di awal
+ *  getGameState + setiap action dungeon. */
+async function settleDungeonWeeks(db: Db, nowMs: number): Promise<void> {
+  let weeks: { weekStart: Date }[];
+  try {
+    weeks = await db
+      .selectDistinct({ weekStart: schema.dungeonDeployment.weekStart })
+      .from(schema.dungeonDeployment);
+  } catch {
+    return; // migrasi 0015 belum jalan
+  }
+  for (const { weekStart } of weeks) {
+    if (nowMs >= weekStart.getTime() + DUNGEON_WINDOW_MS) {
+      await settleDungeonWeek(db, weekStart);
+    }
+  }
+}
+
 // Perompak NPC — lawan cadangan bila tidak ada pemain lain yang
 // layak diserang (jumlah pemain masih sedikit). Kekuatan bertahan
 // 9: satu Drone Serbu level 1 (kekuatan 10) sudah bisa menang —
@@ -2039,7 +2309,13 @@ async function loadHaul(db: Db, playerId: number): Promise<HaulItem[]> {
         eq(schema.inventory.playerId, playerId),
         gte(schema.inventory.qty, 1),
       ),
-    );
+    )
+    // Urutan deterministik (alfabetis oreId): tanpa ORDER BY,
+    // Postgres boleh memakai index scan PK (player_id, ore_id)
+    // sehingga urutan rampasan bergantung pada rencana query —
+    // restore #29 (DB baru) membalik urutan loot PvP dan
+    // mematahkan tes "winner steals 15%". (2026-11-30.)
+    .orderBy(schema.inventory.oreId);
   return rows.map((r) => ({ oreId: r.oreId, qty: r.qty }));
 }
 
@@ -2973,6 +3249,46 @@ export const gameActions = {
           })
           .nullable(),
       }),
+      // Dungeon Mingguan "Gua Kegelapan" (2026-11-30): jendela buka
+      // tiap akhir pekan (Sabtu 00:00 – Minggu 23:59 WITA), penempati
+      // saat ini, deployment + kill pemain ini, dan leaderboard kill
+      // minggu berjalan (peringkat, nama, kill).
+      dungeon: z.object({
+        open: z.boolean(),
+        weekStart: z.string(),
+        closesAt: z.string(),
+        nextOpensAt: z.string(),
+        holder: z
+          .object({
+            playerId: z.number(),
+            name: z.string(),
+            attackPower: z.number(),
+            defensePower: z.number(),
+          })
+          .nullable(),
+        myDeployment: z
+          .object({
+            attack: z.number(),
+            defense: z.number(),
+            kills: z.number(),
+            isHolder: z.boolean(),
+            attackPower: z.number(),
+            defensePower: z.number(),
+          })
+          .nullable(),
+        leaderboard: z.array(
+          z.object({
+            rank: z.number(),
+            playerId: z.number(),
+            name: z.string(),
+            kills: z.number(),
+          }),
+        ),
+        prizes: z.object({
+          firstKt: z.number(),
+          killKt: z.number(),
+        }),
+      }),
       // Ringkasan Kendali untuk admin (null untuk pemain biasa):
       // total USDT yang sudah dibayar ke semua pemain + statistik
       // pemain (2026-11-21): total baris pemain, aktif dalam 7 hari
@@ -3025,6 +3341,10 @@ export const gameActions = {
         isNewPlayer = existing.length === 0;
       }
       const p = await loadPlayer(db, session);
+      // Dungeon Mingguan (2026-11-30): settlement malas — minggu lalu
+      // diselesaikan di sini bila jendelanya sudah berakhir (hadiah
+      // dibayar, pasukan pulang), sebelum state dibaca.
+      await settleDungeonWeeks(db, dungeonNow());
       if (
         isNewPlayer &&
         session.telegramId !== null &&
@@ -3144,6 +3464,92 @@ export const gameActions = {
           }
         : null;
       const now = Date.now();
+      // Dungeon Mingguan: jendela minggu ini + penempati + deployment
+      // pemain ini + leaderboard kill (top 5). Level pasukan terdeploy
+      // = level teknologi jenis drone itu (sama di camp dan dungeon).
+      const dungeonNowMs = dungeonNow();
+      const dungeonWeek = dungeonWeekStart(dungeonNowMs);
+      const dungeonOpen = dungeonWindowOpenAt(dungeonNowMs);
+      const dungeonDeps = await loadDungeonDeployments(db, dungeonWeek);
+      const dungeonHolderDep =
+        dungeonDeps.find((d) => d.isHolder) ?? null;
+      const dungeonMyDep =
+        dungeonDeps.find((d) => d.playerId === p.id) ?? null;
+      const dungeonNames = new Map<number, string>();
+      if (dungeonDeps.length > 0) {
+        const nameRows = await db
+          .select({
+            id: schema.player.id,
+            firstName: schema.player.firstName,
+            username: schema.player.username,
+          })
+          .from(schema.player)
+          .where(
+            inArray(
+              schema.player.id,
+              dungeonDeps.map((d) => d.playerId),
+            ),
+          );
+        for (const r of nameRows)
+          dungeonNames.set(r.id, referralDisplayName(r));
+      }
+      const dungeonHolderTroops = dungeonHolderDep
+        ? await loadTroops(db, dungeonHolderDep.playerId)
+        : null;
+      const dungeonState = {
+        open: dungeonOpen,
+        weekStart: dungeonWeek.toISOString(),
+        closesAt: new Date(
+          dungeonWeek.getTime() + DUNGEON_WINDOW_MS,
+        ).toISOString(),
+        nextOpensAt: new Date(
+          dungeonWeek.getTime() + DUNGEON_WEEK_MS,
+        ).toISOString(),
+        holder: dungeonHolderDep
+          ? {
+              playerId: dungeonHolderDep.playerId,
+              name:
+                dungeonNames.get(dungeonHolderDep.playerId) ?? "Pemain",
+              attackPower: troopPower(
+                dungeonHolderDep.attack,
+                dungeonHolderTroops?.attack.level ?? 1,
+              ),
+              defensePower: troopPower(
+                dungeonHolderDep.defense,
+                dungeonHolderTroops?.defense.level ?? 1,
+              ),
+            }
+          : null,
+        myDeployment: dungeonMyDep
+          ? {
+              attack: dungeonMyDep.attack,
+              defense: dungeonMyDep.defense,
+              kills: dungeonMyDep.kills,
+              isHolder: dungeonMyDep.isHolder,
+              attackPower: troopPower(
+                dungeonMyDep.attack,
+                troops.attack.level,
+              ),
+              defensePower: troopPower(
+                dungeonMyDep.defense,
+                troops.defense.level,
+              ),
+            }
+          : null,
+        leaderboard: [...dungeonDeps]
+          .sort((a, b) => b.kills - a.kills || a.playerId - b.playerId)
+          .slice(0, 5)
+          .map((d, i) => ({
+            rank: i + 1,
+            playerId: d.playerId,
+            name: dungeonNames.get(d.playerId) ?? "Pemain",
+            kills: d.kills,
+          })),
+        prizes: {
+          firstKt: DUNGEON_PRIZE_FIRST_KT,
+          killKt: DUNGEON_KILL_KT,
+        },
+      };
       const remainingSec = job ? Math.max(0, Math.ceil((job.endsAt - now) / 1000)) : 0;
       return {
         player: {
@@ -3391,6 +3797,7 @@ export const gameActions = {
               : null,
           encounter: pvpEncounter ? toClientEncounter(pvpEncounter) : null,
         },
+        dungeon: dungeonState,
         adminStats,
         flaggedPlayers,
       };
@@ -3789,7 +4196,7 @@ export const gameActions = {
   // Lab: beli + upgrade pasukan pakai KT yang sama dengan saldo WD.
   startTraining: defineGameAction({
     description:
-      "Starts training one troop drone in the Hangar (5 min × drone level, server-side, one queue). Cost: 0.1 KT flat in the test phase × the over-capacity multiplier (1 when the camp still has room, 2 for the first drone over capacity, 3 for the second, ...). The drone joins the camp when collected.",
+      "Starts training one troop drone in the Hangar (5 min × drone level, server-side, one queue). Cost: 1 KT × drone level × the over-capacity multiplier (1 when the camp still has room, 2 for the first drone over capacity, 3 for the second, ...). The drone joins the camp when collected.",
     request: z.object({ kind: z.enum(["attack", "defense"]) }),
     response: resultShape.extend({
       training: z
@@ -4531,6 +4938,292 @@ export const gameActions = {
         .set({ pvpEncounter: null })
         .where(eq(schema.player.id, p.id));
       return { ok: true, error: null };
+    },
+  }),
+
+  dungeonDeploy: defineGameAction({
+    description:
+      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. The first deployment while the dungeon is empty occupies it without a battle. Reinforcing while already deployed just adds troops.",
+    request: z.object({
+      attack: z.number().int().min(0).max(TROOP_MAX_COUNT),
+      defense: z.number().int().min(0).max(TROOP_MAX_COUNT),
+    }),
+    response: resultShape.extend({
+      isHolder: z.boolean(),
+      deployedAttack: z.number(),
+      deployedDefense: z.number(),
+      kills: z.number(),
+      holderName: z.string().nullable(),
+    }),
+    async handler(args, session) {
+      const db = getDb();
+      const lang = session.lang;
+      const S = serverStrings(lang);
+      const p = await loadPlayer(db, session);
+      const fail = (error: string) => ({
+        ok: false,
+        error,
+        isHolder: false,
+        deployedAttack: 0,
+        deployedDefense: 0,
+        kills: 0,
+        holderName: null as string | null,
+      });
+      await settleDungeonWeeks(db, dungeonNow());
+      const nowMs = dungeonNow();
+      if (!dungeonWindowOpenAt(nowMs)) return fail(S.errDungeonClosed);
+      if (args.attack + args.defense <= 0)
+        return fail(S.errDungeonNoTroops);
+      const weekStart = dungeonWeekStart(nowMs);
+      const troops = await loadTroops(db, p.id);
+      if (args.attack > troops.attack.count)
+        return fail(
+          S.errDungeonNotEnoughTroops(
+            troopName(troopDef("attack"), lang),
+            troops.attack.count,
+          ),
+        );
+      if (args.defense > troops.defense.count)
+        return fail(
+          S.errDungeonNotEnoughTroops(
+            troopName(troopDef("defense"), lang),
+            troops.defense.count,
+          ),
+        );
+      const deps = await loadDungeonDeployments(db, weekStart);
+      const holder = deps.find((d) => d.isHolder) ?? null;
+      const mine = deps.find((d) => d.playerId === p.id) ?? {
+        playerId: p.id,
+        weekStart,
+        attack: 0,
+        defense: 0,
+        kills: 0,
+        isHolder: false,
+      };
+      await adjustCampTroops(db, p.id, "attack", -args.attack);
+      await adjustCampTroops(db, p.id, "defense", -args.defense);
+      mine.attack += args.attack;
+      mine.defense += args.defense;
+      // Dungeon kosong → deploy pertama langsung menempati (tanpa
+      // pertempuran). Perkuat saat sudah menempati = tetap menempati.
+      if (!holder) mine.isHolder = true;
+      await saveDungeonDeployment(db, mine);
+      const holderId = mine.isHolder ? p.id : (holder?.playerId ?? null);
+      const holderRow =
+        holderId === null
+          ? null
+          : holderId === p.id
+            ? p
+            : await loadPlayerRowOrNull(db, holderId);
+      return {
+        ok: true,
+        error: null,
+        isHolder: mine.isHolder,
+        deployedAttack: mine.attack,
+        deployedDefense: mine.defense,
+        kills: mine.kills,
+        holderName: holderRow ? referralDisplayName(holderRow) : null,
+      };
+    },
+  }),
+
+  dungeonChallenge: defineGameAction({
+    description:
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. Deterministic — higher power wins, a tie goes to the holder. The loser takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count. If the challenger wins, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+    request: z.object({}),
+    response: resultShape.extend({
+      won: z.boolean(),
+      attackerPower: z.number(),
+      defenderPower: z.number(),
+      defenderName: z.string().nullable(),
+      dead: z.number(),
+      myKills: z.number(),
+      isHolder: z.boolean(),
+    }),
+    async handler(_args, session) {
+      const db = getDb();
+      const lang = session.lang;
+      const S = serverStrings(lang);
+      const p = await loadPlayer(db, session);
+      const fail = (error: string) => ({
+        ok: false,
+        error,
+        won: false,
+        attackerPower: 0,
+        defenderPower: 0,
+        defenderName: null as string | null,
+        dead: 0,
+        myKills: 0,
+        isHolder: false,
+      });
+      await settleDungeonWeeks(db, dungeonNow());
+      const nowMs = dungeonNow();
+      if (!dungeonWindowOpenAt(nowMs)) return fail(S.errDungeonClosed);
+      const weekStart = dungeonWeekStart(nowMs);
+      const deps = await loadDungeonDeployments(db, weekStart);
+      const mine = deps.find((d) => d.playerId === p.id) ?? null;
+      if (!mine || mine.attack <= 0) return fail(S.errDungeonNoAttack);
+      const holder = deps.find((d) => d.isHolder) ?? null;
+      if (!holder) return fail(S.errDungeonNoHolder);
+      if (holder.playerId === p.id)
+        return fail(S.errDungeonAlreadyHolder);
+      const holderRow = await loadPlayerRowOrNull(db, holder.playerId);
+      if (!holderRow) return fail(S.errDungeonNoHolder);
+      const myTroops = await loadTroops(db, p.id);
+      const holderTroops = await loadTroops(db, holder.playerId);
+      const attackerPower = troopPower(mine.attack, myTroops.attack.level);
+      const defenderPower = troopPower(
+        holder.defense,
+        holderTroops.defense.level,
+      );
+      const won = attackerPower > defenderPower; // seri = penempati bertahan
+      const defenderName = referralDisplayName(holderRow);
+      const attackerLabel = referralDisplayName(p);
+      if (won) {
+        // Korban di Perisai penempati: 10% + 10% × level Serbu-ku.
+        const dead = dungeonCasualties(
+          holder.defense,
+          myTroops.attack.level,
+        );
+        const defenseLeft = holder.defense - dead;
+        // Perisai yang tersisa pulang ke camp; Serbu penempati TETAP
+        // terdeploy di arena (bisa langsung serang balik).
+        if (defenseLeft > 0)
+          await adjustCampTroops(db, holder.playerId, "defense", defenseLeft);
+        holder.defense = 0;
+        holder.isHolder = false;
+        await saveDungeonDeployment(db, holder);
+        mine.kills += dead;
+        mine.isHolder = true;
+        await saveDungeonDeployment(db, mine);
+        // Log + notifikasi digusur untuk penempati lama (bahasanya).
+        const holderLang = normalizeLang(holderRow.language ?? "id");
+        const HS = serverStrings(holderLang);
+        const deadName =
+          dead > 0 ? troopName(troopDef("defense"), holderLang) : "";
+        await logActivity(
+          db,
+          holder.playerId,
+          "dungeon_displaced",
+          HS.logDungeonDisplaced(
+            attackerLabel,
+            attackerPower,
+            defenderPower,
+            dead,
+            deadName,
+          ),
+          null,
+        );
+        await notifyPlayer(
+          holderRow.telegramId,
+          HS.dungeonNotifyDisplaced(
+            attackerLabel,
+            attackerPower,
+            defenderPower,
+            dead,
+            deadName,
+          ),
+          "HTML",
+        );
+        return {
+          ok: true,
+          error: null,
+          won: true,
+          attackerPower,
+          defenderPower,
+          defenderName,
+          dead,
+          myKills: mine.kills,
+          isHolder: true,
+        };
+      }
+      // Kalah: korban di Serbu-ku (10% + 10% × level Perisai
+      // penempati); sisanya pulang ke camp. Perisai-ku (bila ada)
+      // tetap terdeploy. Kill penempati bertambah.
+      const dead = dungeonCasualties(
+        mine.attack,
+        holderTroops.defense.level,
+      );
+      const attackLeft = mine.attack - dead;
+      if (attackLeft > 0)
+        await adjustCampTroops(db, p.id, "attack", attackLeft);
+      mine.attack = 0;
+      await saveDungeonDeployment(db, mine);
+      holder.kills += dead;
+      await saveDungeonDeployment(db, holder);
+      return {
+        ok: true,
+        error: null,
+        won: false,
+        attackerPower,
+        defenderPower,
+        defenderName,
+        dead,
+        myKills: mine.kills,
+        isHolder: false,
+      };
+    },
+  }),
+
+  dungeonWithdraw: defineGameAction({
+    description:
+      "Withdraws deployed troops from the dungeon back to the camp — all of them by default, or only the given counts per kind. Withdrawing everything while holding the dungeon abandons the hold (the dungeon becomes empty). Troops return intact.",
+    request: z.object({
+      attack: z.number().int().min(0).max(TROOP_MAX_COUNT).optional(),
+      defense: z.number().int().min(0).max(TROOP_MAX_COUNT).optional(),
+    }),
+    response: resultShape.extend({
+      deployedAttack: z.number(),
+      deployedDefense: z.number(),
+      isHolder: z.boolean(),
+    }),
+    async handler(args, session) {
+      const db = getDb();
+      const lang = session.lang;
+      const S = serverStrings(lang);
+      const p = await loadPlayer(db, session);
+      const fail = (error: string) => ({
+        ok: false,
+        error,
+        deployedAttack: 0,
+        deployedDefense: 0,
+        isHolder: false,
+      });
+      await settleDungeonWeeks(db, dungeonNow());
+      const nowMs = dungeonNow();
+      if (!dungeonWindowOpenAt(nowMs)) return fail(S.errDungeonClosed);
+      const weekStart = dungeonWeekStart(nowMs);
+      const deps = await loadDungeonDeployments(db, weekStart);
+      const mine = deps.find((d) => d.playerId === p.id) ?? null;
+      if (!mine || (mine.attack <= 0 && mine.defense <= 0))
+        return fail(S.errDungeonNotDeployed);
+      // Tanpa argumen = tarik SEMUA; bila satu jenis disebut, hanya
+      // jenis itu yang ditarik (yang lain 0).
+      const all =
+        args.attack === undefined && args.defense === undefined;
+      const takeAttack = all
+        ? mine.attack
+        : Math.min(args.attack ?? 0, mine.attack);
+      const takeDefense = all
+        ? mine.defense
+        : Math.min(args.defense ?? 0, mine.defense);
+      if (takeAttack <= 0 && takeDefense <= 0)
+        return fail(S.errDungeonNotDeployed);
+      await adjustCampTroops(db, p.id, "attack", takeAttack);
+      await adjustCampTroops(db, p.id, "defense", takeDefense);
+      mine.attack -= takeAttack;
+      mine.defense -= takeDefense;
+      // Menarik semua pasukan saat menempati = meninggalkan peta.
+      if (mine.isHolder && mine.attack === 0 && mine.defense === 0)
+        mine.isHolder = false;
+      await saveDungeonDeployment(db, mine);
+      return {
+        ok: true,
+        error: null,
+        deployedAttack: mine.attack,
+        deployedDefense: mine.defense,
+        isHolder: mine.isHolder,
+      };
     },
   }),
 

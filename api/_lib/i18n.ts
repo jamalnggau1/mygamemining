@@ -238,6 +238,14 @@ export interface ServerStrings {
   errPvpResearchNotReady: (seconds: number) => string;
   errPvpResearchMax: (name: string) => string;
   errPvpResearchInvalid: string;
+  // Dungeon Mingguan "Gua Kegelapan" (2026-11-30)
+  errDungeonClosed: string;
+  errDungeonNoTroops: string;
+  errDungeonNotEnoughTroops: (name: string, have: number) => string;
+  errDungeonNotDeployed: string;
+  errDungeonNoAttack: string;
+  errDungeonNoHolder: string;
+  errDungeonAlreadyHolder: string;
   pvpResearchCampName: string;
   pvpResearchSpeedName: string;
   /** Nama lawan NPC + penambang tanpa nama, untuk pesan log PvP. */
@@ -377,6 +385,14 @@ export interface ServerStrings {
   logPvpResearchStart: (name: string, level: number) => string;
   logPvpResearchDone: (name: string, level: number) => string;
   logPvpResearchCancel: (name: string) => string;
+  // Dungeon Mingguan "Gua Kegelapan" (2026-11-30): hadiah (Log
+  // Ekonomi — KT masuk) + digusur (Log Misi — pertempuran).
+  logDungeonPrizeFirst: (amount: number) => string;
+  logDungeonPrizeKills: (rank: number, kills: number, amount: number) => string;
+  logDungeonDisplaced: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
+  dungeonNotifyPrizeFirst: (amount: number) => string;
+  dungeonNotifyPrizeKills: (rank: number, kills: number, amount: number) => string;
+  dungeonNotifyDisplaced: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
   // Anti-cheat
   tamperScan: string;
   tamperMine: string;
@@ -478,6 +494,20 @@ const id: ServerStrings = {
   errPvpResearchMax: (name) => `${name} sudah level maksimum.`,
   errPvpResearchInvalid:
     "Riset tidak valid — pilih jenis drone untuk riset level.",
+  errDungeonClosed:
+    "Gua Kegelapan sedang tutup — buka lagi Sabtu 00:00 WITA.",
+  errDungeonNoTroops:
+    "Tidak ada pasukan yang dikirim — isi jumlah Drone Serbu atau Drone Perisai.",
+  errDungeonNotEnoughTroops: (name, have) =>
+    `Pasukanmu kurang — kamu hanya punya ${have} × ${name} di camp.`,
+  errDungeonNotDeployed:
+    "Kamu belum mengirim pasukan ke Gua Kegelapan.",
+  errDungeonNoAttack:
+    "Kirim Drone Serbu dulu ke Gua Kegelapan untuk menyerang.",
+  errDungeonNoHolder:
+    "Belum ada yang menempati — kirim pasukan untuk menempati.",
+  errDungeonAlreadyHolder:
+    "Kamu sudah menempati Gua Kegelapan.",
   pvpResearchCampName: "Perluas Camp",
   pvpResearchSpeedName: "Pelatihan Cepat",
   pvpPirate: "Perompak",
@@ -639,6 +669,18 @@ const id: ServerStrings = {
     `Hasil tambang senilai ${fmtNum(lootKt, "id")} KT hancur dalam pertempuran PvP.`,
   logPvpTroopsLost: (count, name, left) =>
     `${count} × ${name} gugur dalam pertempuran PvP. Sisa ${left}.`,
+  logDungeonPrizeFirst: (amount) =>
+    `Juara 1 Gua Kegelapan — kamu menempati sampai penutupan, hadiah +${fmtNum(amount, "id")} KT masuk ke saldo.`,
+  logDungeonPrizeKills: (rank, kills, amount) =>
+    `Peringkat ${rank} Gua Kegelapan — ${kills} kill minggu ini, hadiah +${fmtNum(amount, "id")} KT masuk ke saldo.`,
+  logDungeonDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `${attackerName} merebut Gua Kegelapan darimu (serang ${atk} vs bertahan ${def}).${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""} Pasukanmu yang tersisa pulang ke camp.`,
+  dungeonNotifyPrizeFirst: (amount) =>
+    `🏆 <b>Kamu juara 1 Gua Kegelapan!</b>\nKamu menempati sampai penutupan.\n💰 Hadiah <b>${fmtNum(amount, "id")} KT</b> masuk ke saldomu.`,
+  dungeonNotifyPrizeKills: (rank, kills, amount) =>
+    `⚔️ <b>Peringkat ${rank} Gua Kegelapan!</b>\nKamu membuat <b>${kills} kill</b> minggu ini.\n💰 Hadiah <b>${fmtNum(amount, "id")} KT</b> masuk ke saldomu.`,
+  dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `💥 <b>Kamu digusur dari Gua Kegelapan!</b>\n<b>${escHtml(attackerName)}</b> merebut peta darimu.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}`,
   tamperScan: "memulai scan saat operasi masih berjalan",
   tamperMine: "memulai pengeboran saat operasi masih berjalan",
   tamperCollect: "ambil hasil sebelum operasi selesai",
@@ -743,6 +785,20 @@ const en: ServerStrings = {
   errPvpResearchMax: (name) => `${name} is already at max level.`,
   errPvpResearchInvalid:
     "Invalid research — pick a drone type for level research.",
+  errDungeonClosed:
+    "The Dark Cave is closed — it opens again Saturday 00:00 WITA.",
+  errDungeonNoTroops:
+    "No troops sent — enter a number of Attack Drones or Defense Drones.",
+  errDungeonNotEnoughTroops: (name, have) =>
+    `Not enough troops — you only have ${have} × ${name} in camp.`,
+  errDungeonNotDeployed:
+    "You haven't sent any troops to the Dark Cave.",
+  errDungeonNoAttack:
+    "Send Attack Drones to the Dark Cave first, to attack.",
+  errDungeonNoHolder:
+    "Nobody holds it yet — send troops to take it.",
+  errDungeonAlreadyHolder:
+    "You already hold the Dark Cave.",
   pvpResearchCampName: "Expand Camp",
   pvpResearchSpeedName: "Fast Training",
   pvpPirate: "Pirate",
@@ -904,6 +960,18 @@ const en: ServerStrings = {
     `Ore worth ${fmtNum(lootKt, "en")} KT was destroyed in a PvP battle.`,
   logPvpTroopsLost: (count, name, left) =>
     `${count} × ${name} fell in a PvP battle. ${left} left.`,
+  logDungeonPrizeFirst: (amount) =>
+    `1st place in the Dark Cave — you held it until closing, +${fmtNum(amount, "en")} KT prize added to your balance.`,
+  logDungeonPrizeKills: (rank, kills, amount) =>
+    `Rank ${rank} in the Dark Cave — ${kills} kills this week, +${fmtNum(amount, "en")} KT prize added to your balance.`,
+  logDungeonDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `${attackerName} took the Dark Cave from you (attack ${atk} vs defense ${def}).${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""} Your remaining troops returned to camp.`,
+  dungeonNotifyPrizeFirst: (amount) =>
+    `🏆 <b>You are 1st in the Dark Cave!</b>\nYou held it until closing.\n💰 <b>${fmtNum(amount, "en")} KT</b> prize added to your balance.`,
+  dungeonNotifyPrizeKills: (rank, kills, amount) =>
+    `⚔️ <b>Rank ${rank} in the Dark Cave!</b>\nYou made <b>${kills} kills</b> this week.\n💰 <b>${fmtNum(amount, "en")} KT</b> prize added to your balance.`,
+  dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `💥 <b>You were driven out of the Dark Cave!</b>\n<b>${escHtml(attackerName)}</b> took the cave from you.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} fell.` : ""}`,
   tamperScan: "starting a scan while an operation was running",
   tamperMine: "starting a mining job while an operation was running",
   tamperCollect: "collecting before the operation finished",
@@ -1009,6 +1077,20 @@ const ru: ServerStrings = {
   errPvpResearchMax: (name) => `${name} уже на максимальном уровне.`,
   errPvpResearchInvalid:
     "Неверное исследование — выбери тип дрона для исследования уровня.",
+  errDungeonClosed:
+    "Тёмная пещера закрыта — откроется снова в субботу в 00:00 WITA.",
+  errDungeonNoTroops:
+    "Войска не отправлены — укажи число атакующих или защитных дронов.",
+  errDungeonNotEnoughTroops: (name, have) =>
+    `Недостаточно войск — в лагере только ${have} × ${name}.`,
+  errDungeonNotDeployed:
+    "Ты ещё не отправил войска в Тёмную пещеру.",
+  errDungeonNoAttack:
+    "Сначала отправь атакующих дронов в Тёмную пещеру, чтобы напасть.",
+  errDungeonNoHolder:
+    "Пока никто не занимает её — отправь войска, чтобы занять.",
+  errDungeonAlreadyHolder:
+    "Ты уже занимаешь Тёмную пещеру.",
   pvpResearchCampName: "Расширить лагерь",
   pvpResearchSpeedName: "Быстрое обучение",
   pvpPirate: "Пират",
@@ -1170,6 +1252,18 @@ const ru: ServerStrings = {
     `Добыча на ${fmtNum(lootKt, "ru")} KT уничтожена в бою PvP.`,
   logPvpTroopsLost: (count, name, left) =>
     `${count} × ${name} погибли в бою PvP. Осталось: ${left}.`,
+  logDungeonPrizeFirst: (amount) =>
+    `1-е место в Тёмной пещере — ты удерживал её до закрытия, приз +${fmtNum(amount, "ru")} KT на балансе.`,
+  logDungeonPrizeKills: (rank, kills, amount) =>
+    `${rank}-е место в Тёмной пещере — ${kills} убийств за неделю, приз +${fmtNum(amount, "ru")} KT на балансе.`,
+  logDungeonDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `${attackerName} отнял у тебя Тёмную пещеру (атака ${atk} против защиты ${def}).${dead > 0 ? ` ${dead} × ${deadName} погибли.` : ""} Твои оставшиеся войска вернулись в лагерь.`,
+  dungeonNotifyPrizeFirst: (amount) =>
+    `🏆 <b>Ты на 1-м месте в Тёмной пещере!</b>\nТы удерживал её до закрытия.\n💰 Приз <b>${fmtNum(amount, "ru")} KT</b> на твоём балансе.`,
+  dungeonNotifyPrizeKills: (rank, kills, amount) =>
+    `⚔️ <b>${rank}-е место в Тёмной пещере!</b>\nТы совершил <b>${kills} убийств</b> за неделю.\n💰 Приз <b>${fmtNum(amount, "ru")} KT</b> на твоём балансе.`,
+  dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
+    `💥 <b>Тебя выгнали из Тёмной пещеры!</b>\n<b>${escHtml(attackerName)}</b> отнял у тебя пещеру.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} погибли.` : ""}`,
   tamperScan: "начало скана во время выполнения операции",
   tamperMine: "начало бурения во время выполнения операции",
   tamperCollect: "забор результата до завершения операции",

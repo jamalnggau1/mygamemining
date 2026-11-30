@@ -104,6 +104,15 @@ function useNow(active: boolean): number {
   return now;
 }
 
+/** Hitung mundur dungeon: "2 hari 5 jam" bila ≥1 hari, else fmtDur. */
+function fmtCountdown(targetMs: number, nowMs: number): string {
+  const s = Math.max(0, Math.ceil((targetMs - nowMs) / 1000));
+  const d = Math.floor(s / 86400);
+  if (d <= 0) return fmtDur(s);
+  const h = Math.floor((s % 86400) / 3600);
+  return h > 0 ? `${t("planDays", { days: d })} ${fmtDur(h * 3600)}` : t("planDays", { days: d });
+}
+
 // ---------------------------------------------------------------------------
 // Inline SVG icons (no emoji anywhere in the UI)
 // ---------------------------------------------------------------------------
@@ -524,6 +533,15 @@ export function SwordsIcon({ size = 16 }: { size?: number }) {
     </IconShell>
   );
 }
+
+/** Api — dungeon "Gua Kegelapan" (owner 2026-11-30): nyala lava. */
+export function FlameIcon({ size = 16 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z" />
+    </IconShell>
+  );
+}
 /** Eye — ambush mark ("Ada yang mengintai…"), log icon (owner 2026-11-30, log option A). */
 export function EyeIcon({ size = 16 }: { size?: number }) {
   return (
@@ -691,7 +709,7 @@ function ConfettiLayer({ burst }: { burst: Burst }) {
   );
 }
 
-type Tab = "tambang" | "peta" | "pasar" | "wd" | "misi" | "hangar" | "lab" | "admin" | "pengaturan" | "premium";
+type Tab = "tambang" | "peta" | "pasar" | "wd" | "misi" | "hangar" | "lab" | "admin" | "pengaturan" | "premium" | "dungeon";
 
 /** Layar boot bermerek — tampil saat state awal game dimuat (bukan
  *  saat error). Judul + bar progres animasi + baris status yang
@@ -1095,6 +1113,24 @@ export function App() {
     },
   });
   const pvpSkip = useMutation({ mutationFn: () => api.pvpSkip({}), onSuccess: (r) => { showResult(r.ok, r.error, t("pvpSkipped")); refresh(); } });
+  // Dungeon mingguan "Gua Kegelapan" (2026-11-30, owner setuju).
+  const dungeonDeploy = useMutation({
+    mutationFn: (args: { attack: number; defense: number }) => api.dungeonDeploy(args),
+    onSuccess: (r) => { showResult(r.ok, r.error, r.ok ? t("dungeonDeployed") : null); refresh(); },
+  });
+  const dungeonChallenge = useMutation({
+    mutationFn: () => api.dungeonChallenge({}),
+    onSuccess: (r) => {
+      if (!r.ok) { showResult(false, r.error, ""); refresh(); return; }
+      if (r.won) fireBurst("rare");
+      showResult(true, null, r.won ? t("dungeonChallengeWin") : t("dungeonChallengeLose", { dead: r.dead }));
+      refresh();
+    },
+  });
+  const dungeonWithdraw = useMutation({
+    mutationFn: () => api.dungeonWithdraw({}),
+    onSuccess: (r) => { showResult(r.ok, r.error, r.ok ? t("dungeonWithdrawn") : null); refresh(); },
+  });
   const cancelWd = useMutation({ mutationFn: (wdId: number) => api.cancelWithdrawal({ wdId }), onSuccess: (r) => { showResult(r.ok, r.error, t("wdCancelled")); refresh(); } });
 
   // Boot: begitu data pertama tiba, loader overlay memudar (500ms)
@@ -1420,7 +1456,7 @@ export function App() {
         )}
 
         {tab === "peta" && (
-          <PetaTab data={data} onTravel={(i) => travel.mutate(i)} travelling={travel.isPending} jobActive={job != null} onGoPremium={() => { setPrevTab(tab); setTab("premium"); }} />
+          <PetaTab data={data} onTravel={(i) => travel.mutate(i)} travelling={travel.isPending} jobActive={job != null} onGoPremium={() => { setPrevTab(tab); setTab("premium"); }} onOpenDungeon={() => { setPrevTab(tab); setTab("dungeon"); }} />
         )}
 
         {tab === "pasar" && (
@@ -1464,6 +1500,17 @@ export function App() {
             <div className="mt-3">
               <PremiumCard data={data} onBuy={(plan) => buyPremium.mutate(plan)} buying={buyPremium.isPending} onBuyGram={(plan) => buyPremiumGram.mutate(plan)} buyingGram={buyPremiumGram.isPending} gramPhase={gramPhase} inTelegram={sessionInfo.inTelegram} onCancelOrder={(id) => cancelPremiumOrder.mutate(id)} cancelling={cancelPremiumOrder.isPending} />
             </div>
+          </div>
+        </div>
+      )}
+      {tab === "dungeon" && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0a0505]">
+          <div className="pt-safe mx-auto max-w-3xl px-4 pb-6">
+            <div className="sticky top-0 z-10 -mx-4 flex items-center gap-2 border-b border-red-500/30 bg-[#0a0505]/95 px-4 py-3 backdrop-blur">
+              <button type="button" onClick={() => setTab(prevTab)} aria-label={t("backLabel")} className="btn-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white"><ChevronLeftIcon size={20} /></button>
+              <h2 className="font-display text-lg text-red-100">{t("dungeonTitle")}</h2>
+            </div>
+            <DungeonScreen data={data} onDeploy={(args) => dungeonDeploy.mutate(args)} onChallenge={() => dungeonChallenge.mutate()} onWithdraw={() => dungeonWithdraw.mutate()} busy={dungeonDeploy.isPending || dungeonChallenge.isPending || dungeonWithdraw.isPending} />
           </div>
         </div>
       )}
@@ -1653,6 +1700,8 @@ function logIcon(kind: string): { icon: ReactNode; box: string } {
     case "pvp_ambush": return { icon: <EyeIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
     case "pvp_troop": return { icon: <ShieldIcon size={15} />, box: "bg-sky-400/10 text-sky-300" };
     case "pvp_loot": return { icon: <CoinIcon size={15} />, box: "bg-orange-400/10 text-orange-300" };
+    case "dungeon_prize": return { icon: <CoinIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
+    case "dungeon_displaced": return { icon: <SwordsIcon size={15} />, box: "bg-red-400/10 text-red-300" };
     case "sell": return { icon: <CoinIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
     case "daily_bonus": return { icon: <GiftIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
     case "channel_bonus": return { icon: <UsersIcon size={15} />, box: "bg-cyan-400/10 text-cyan-300" };
@@ -1713,8 +1762,9 @@ function LogCard({ icon, title, desc, items }: { icon: ReactNode; title: string;
   );
 }
 
-function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data: GameState; onTravel: (index: number) => void; travelling: boolean; jobActive: boolean; onGoPremium: () => void }) {
+function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDungeon }: { data: GameState; onTravel: (index: number) => void; travelling: boolean; jobActive: boolean; onGoPremium: () => void; onOpenDungeon: () => void }) {
   const p = data.player;
+  const now = useNow(true);
   return (
     <section className="mt-3 space-y-3">
       <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-3">
@@ -1778,6 +1828,19 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data:
           </article>
         );
       })}
+      {/* Dungeon mingguan "Gua Kegelapan" (2026-11-30): kartu gelap di
+       *  bawah 5 peta tambang, border merah; ketuk → layar arena
+       *  fullscreen sendiri (bukan nav bawah). */}
+      <button type="button" onClick={onOpenDungeon} className="btn-press flex w-full items-center gap-3 rounded-2xl border border-red-500/60 bg-[#1a0505] p-3 text-left">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-red-500/50 bg-red-500/20 text-red-400"><FlameIcon size={26} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
+          <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
+          <span className="mt-1 block text-xs font-bold text-red-300">{data.dungeon.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(data.dungeon.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(data.dungeon.nextOpensAt).getTime(), now) })}</span>
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : t("dungeonHolderEmpty")}</span>
+        </span>
+        <ChevronRightIcon size={18} />
+      </button>
       {!p.premium.active && (
         <button type="button" onClick={onGoPremium} className="btn-press flex w-full items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-2 text-left">
           <span className="text-amber-300"><CrownIcon size={20} /></span>
@@ -1785,6 +1848,97 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data:
         </button>
       )}
     </section>
+  );
+}
+
+/** Stepper − / + untuk deploy pasukan dungeon (maks = jumlah di camp). */
+function DungeonStepper({ value, max, onChange, label }: { value: number; max: number; onChange: (v: number) => void; label: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2">
+      <span className="text-sm font-bold">{label}</span>
+      <span className="flex items-center gap-2">
+        <button type="button" aria-label={`${label} -`} onClick={() => onChange(Math.max(0, value - 1))} disabled={value <= 0} className="btn-press flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 text-lg font-bold disabled:opacity-40">−</button>
+        <span className="w-6 text-center font-display text-base">{value}</span>
+        <button type="button" aria-label={`${label} +`} onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} className="btn-press flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 text-lg font-bold disabled:opacity-40">+</button>
+      </span>
+    </div>
+  );
+}
+
+/** Layar arena dungeon "Gua Kegelapan" (2026-11-30): konten di dalam
+ *  overlay fullscreen App (header + tombol kembali ada di sana). */
+function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data: GameState; onDeploy: (args: { attack: number; defense: number }) => void; onChallenge: () => void; onWithdraw: () => void; busy: boolean }) {
+  const now = useNow(true);
+  const d = data.dungeon;
+  const mine = d.myDeployment;
+  const campAttack = data.pvp.troops.attack.count;
+  const campDefense = data.pvp.troops.defense.count;
+  const [depAttack, setDepAttack] = useState(0);
+  const [depDefense, setDepDefense] = useState(0);
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-sm text-red-200/90">{t("dungeonIntro")}</p>
+      <p className="flex items-start gap-2 text-xs font-semibold text-amber-200/90"><span className="mt-0.5 shrink-0"><AlertIcon size={14} /></span> {t("dungeonHomeWarning")}</p>
+      <div className="rounded-2xl border border-red-500/50 bg-[#1a0505] p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-red-400"><FlameIcon size={20} /></span>
+          <h3 className="font-display text-sm text-red-100">{t("dungeonTitle")}</h3>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${d.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{d.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span>
+        </div>
+        <p className="mt-1 text-xs font-bold text-red-300">{d.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(d.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(d.nextOpensAt).getTime(), now) })}</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderPower", { power: d.holder.defensePower })}` : t("dungeonHolderEmpty")}</p>
+        {mine?.isHolder && (<p className="mt-1 text-xs font-bold text-emerald-300">{t("dungeonYouHold")}</p>)}
+      </div>
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <h3 className="font-display text-sm">{t("dungeonMyTroops")}</h3>
+        {mine && (mine.attack > 0 || mine.defense > 0) ? (
+          <ul className="mt-2 space-y-1 text-sm">
+            <li className="flex items-center justify-between gap-2"><span>{t("labTroopAttackName")}: {mine.attack}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
+            <li className="flex items-center justify-between gap-2"><span>{t("labTroopDefenseName")}: {mine.defense}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
+            <li className="text-sm font-bold">{t("dungeonKills", { n: mine.kills })}</li>
+          </ul>
+        ) : (
+          <p className="mt-1 text-xs text-[var(--dim)]">{t("dungeonCampAttack", { n: campAttack })} · {t("dungeonCampDefense", { n: campDefense })}</p>
+        )}
+        {d.open && (
+          <div className="mt-3 space-y-2">
+            <DungeonStepper value={depAttack} max={campAttack} onChange={setDepAttack} label={t("labTroopAttackName")} />
+            <DungeonStepper value={depDefense} max={campDefense} onChange={setDepDefense} label={t("labTroopDefenseName")} />
+            <p className="text-xs text-[var(--dim)]">{t("dungeonCampAttack", { n: campAttack })} · {t("dungeonCampDefense", { n: campDefense })}</p>
+            <button type="button" onClick={() => { onDeploy({ attack: depAttack, defense: depDefense }); setDepAttack(0); setDepDefense(0); }} disabled={busy || (depAttack === 0 && depDefense === 0)} className="btn-press w-full rounded-xl bg-red-500 px-4 py-2 font-bold text-white disabled:opacity-40">{t("dungeonDeployBtn")}</button>
+          </div>
+        )}
+        {d.open && d.holder && !mine?.isHolder && mine && mine.attack > 0 && (
+          <button type="button" onClick={onChallenge} disabled={busy} className="btn-press mt-2 w-full rounded-xl border border-red-400/60 bg-red-500/20 px-4 py-2 font-bold text-red-200 disabled:opacity-40">{t("dungeonChallengeBtn")}</button>
+        )}
+        {mine && (mine.attack > 0 || mine.defense > 0) && (
+          <button type="button" onClick={onWithdraw} disabled={busy} className="btn-press mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-4 py-2 font-bold disabled:opacity-40">{t("dungeonWithdrawBtn")}</button>
+        )}
+      </div>
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <h3 className="font-display text-sm">{t("dungeonLeaderboard")}</h3>
+        {d.leaderboard.length === 0 ? (
+          <p className="mt-1 text-xs text-[var(--dim)]">{t("dungeonLeaderboardEmpty")}</p>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            {d.leaderboard.map((row) => (
+              <li key={row.playerId} className="flex items-center gap-2 text-sm">
+                <span className="w-6 shrink-0 text-center font-display font-bold text-red-300">{row.rank}</span>
+                <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                <span className="font-bold">{t("dungeonKills", { n: row.kills })}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <h3 className="font-display text-sm">{t("dungeonPrizes")}</h3>
+        <ul className="mt-2 space-y-1 text-sm">
+          <li className="flex items-center gap-2"><span className="text-amber-300"><CoinIcon size={15} /></span> {t("dungeonPrizeFirst", { kt: fmt(d.prizes.firstKt) })}</li>
+          <li className="flex items-center gap-2"><span className="text-red-300"><SwordsIcon size={15} /></span> {t("dungeonPrizeKills", { killKt: fmt(d.prizes.killKt) })}</li>
+        </ul>
+      </div>
+    </div>
   );
 }
 

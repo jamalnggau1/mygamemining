@@ -384,6 +384,33 @@ export const pvpBattles = pgTable(
   ],
 );
 
+// Dungeon Mingguan "Gua Kegelapan" (2026-11-30, migrasi 0015):
+// satu baris per pemain per minggu — pasukan yang terdeploy di
+// dungeon + kill minggu itu. week_start = Sabtu 00:00 WITA minggu
+// itu. is_holder = menempati saat ini (maks 1 per minggu).
+// Baris DIHAPUS saat settlement minggu itu (hadiah dibayar,
+// pasukan pulang ke camp) — minggu baru mulai bersih.
+export const dungeonDeployment = pgTable(
+  "dungeon_deployment",
+  {
+    playerId: integer("player_id")
+      .notNull()
+      .references(() => player.id),
+    weekStart: timestamp("week_start", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    attack: integer("attack").notNull().default(0),
+    defense: integer("defense").notNull().default(0),
+    kills: integer("kills").notNull().default(0),
+    isHolder: boolean("is_holder").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.playerId, t.weekStart] }),
+    index("dungeon_deployment_week_idx").on(t.weekStart, t.isHolder),
+  ],
+);
+
 // Referral (2026-11-20): satu baris per pemain yang diundang —
 // siapa pengundangnya, siapa yang diundang, dan apakah hadiah 10 KT
 // sudah dibayarkan. Atribusi dicatat sekali saat pemain baru dibuat
