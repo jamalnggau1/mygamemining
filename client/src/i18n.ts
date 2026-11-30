@@ -1794,6 +1794,16 @@ export function fmtDateTime(iso: string | Date): string {
   });
 }
 
+/** Time only, e.g. "14.05" (id) / "2:05 PM" (en) — used for the
+ *  compact log rows (owner 2026-11-30, log option A). */
+export function fmtTime(iso: string | Date): string {
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  return d.toLocaleTimeString(langLocale(), {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** Duration in seconds → "2 mnt 30 dtk" (id) / "2 min 30 sec" (en) /
  *  "2 мин 30 сек" (ru), "1 jam 5 mnt" (id) / "1 hr 5 min" (en) /
  *  "1 ч 5 мин" (ru). Russian uses abbreviations (ч/мин/сек) so no

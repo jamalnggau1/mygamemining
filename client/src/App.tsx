@@ -8,7 +8,7 @@ import {
   isTonConnectAvailable,
   sendGramPayment,
 } from "./tonconnect";
-import { fmt, fmtDate, fmtDateLong, fmtDateTime, fmtDur, getCurrentLang, LanguagePicker, t, trich, useLang } from "./i18n.js";
+import { fmt, fmtDate, fmtDateLong, fmtDateTime, fmtDur, fmtTime, getCurrentLang, LanguagePicker, t, trich, useLang } from "./i18n.js";
 import { ensureMusic, musicEnabled, playClaim, playClick, playCoin, playDrill, playError, playScan, playSuccess, setMusicEnabled, setSoundEnabled, soundEnabled, stopMusic } from "./sound.js";
 import { ExpandableText } from "./ExpandableText";
 import heroImg from "./assets/hero.webp";
@@ -521,6 +521,24 @@ export function SwordsIcon({ size = 16 }: { size?: number }) {
       <line x1="13" x2="19" y1="19" y2="13" />
       <line x1="16" x2="20" y1="16" y2="20" />
       <line x1="19" x2="21" y1="21" y2="19" />
+    </IconShell>
+  );
+}
+/** Eye — ambush mark ("Ada yang mengintai…"), log icon (owner 2026-11-30, log option A). */
+export function EyeIcon({ size = 16 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M2 12 C5 6.5 8 4.5 12 4.5 C16 4.5 19 6.5 22 12 C19 17.5 16 19.5 12 19.5 C8 19.5 5 17.5 2 12 Z" />
+      <circle cx="12" cy="12" r="3" />
+    </IconShell>
+  );
+}
+/** Coin — KT in/out (sell, loot, WD paid), log icon (owner 2026-11-30, log option A). */
+export function CoinIcon({ size = 16 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.5" strokeDasharray="2.5 2.5" />
     </IconShell>
   );
 }
@@ -1619,11 +1637,48 @@ function PremiumCard({ data, onBuy, buying, onBuyGram, buyingGram, gramPhase, in
   );
 }
 
+/** Icon per activity kind for the compact log rows (owner 2026-11-30,
+ *  log option A). The kind is stored on every activity row server-side,
+ *  so no message parsing is needed; unknown kinds get a dim sparkle. */
+function logIcon(kind: string): { icon: ReactNode; box: string } {
+  switch (kind) {
+    case "scan": return { icon: <TelescopeIcon size={15} />, box: "bg-cyan-400/10 text-cyan-300" };
+    case "jam": return { icon: <AlertIcon size={15} />, box: "bg-red-400/10 text-red-300" };
+    case "rare_find": return { icon: <GemIcon size={15} />, box: "bg-violet-400/10 text-violet-300" };
+    case "expedition_bonus": return { icon: <RocketIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
+    case "travel": return { icon: <RocketIcon size={15} />, box: "bg-cyan-400/10 text-cyan-300" };
+    case "hull_damage": return { icon: <ShieldIcon size={15} />, box: "bg-orange-400/10 text-orange-300" };
+    case "pvp_attack": return { icon: <SwordsIcon size={15} />, box: "bg-red-400/10 text-red-300" };
+    case "pvp_defend": return { icon: <ShieldIcon size={15} />, box: "bg-sky-400/10 text-sky-300" };
+    case "pvp_ambush": return { icon: <EyeIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
+    case "pvp_troop": return { icon: <ShieldIcon size={15} />, box: "bg-sky-400/10 text-sky-300" };
+    case "pvp_loot": return { icon: <CoinIcon size={15} />, box: "bg-orange-400/10 text-orange-300" };
+    case "sell": return { icon: <CoinIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
+    case "daily_bonus": return { icon: <GiftIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
+    case "channel_bonus": return { icon: <UsersIcon size={15} />, box: "bg-cyan-400/10 text-cyan-300" };
+    case "ad_reward": return { icon: <ZapIcon size={15} />, box: "bg-yellow-400/10 text-yellow-300" };
+    case "referral_reward": return { icon: <UsersIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
+    case "premium_order":
+    case "premium_confirm":
+    case "premium_grant":
+    case "pro": return { icon: <CrownIcon size={15} />, box: "bg-amber-400/10 text-amber-300" };
+    case "premium_cancel":
+    case "premium_reject": return { icon: <AlertIcon size={15} />, box: "bg-red-400/10 text-red-300" };
+    case "wd_approve": return { icon: <CheckIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
+    case "wd_paid": return { icon: <CoinIcon size={15} />, box: "bg-emerald-400/10 text-emerald-300" };
+    case "wd_reject": return { icon: <AlertIcon size={15} />, box: "bg-red-400/10 text-red-300" };
+    case "wd_cancel": return { icon: <AlertIcon size={15} />, box: "bg-slate-400/10 text-slate-300" };
+    default: return { icon: <SparkleIcon size={15} />, box: "bg-slate-400/10 text-slate-300" };
+  }
+}
+
 /** One activity-log card (Log Misi / Log Ekonomi). Entries render
- *  fully, one line each — but the CARD never stretches down the
- *  page: only the first 5 entries show by default, and "Lihat
- *  selengkapnya (N lagi)" expands to all of them. Each card keeps
- *  its own expanded state. */
+ *  as compact rows (owner 2026-11-30, log option A): a small icon
+ *  per kind on the left, text clamped to 2 lines (tap the text to
+ *  expand it, like every ExpandableText), time only on the right.
+ *  The CARD never stretches down the page: only the first 5 entries
+ *  show by default, and "Lihat selengkapnya (N lagi)" expands to
+ *  all of them. Each card keeps its own expanded state. */
 function LogCard({ icon, title, desc, items }: { icon: ReactNode; title: string; desc: string; items: GameState["activity"] }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? items : items.slice(0, 5);
@@ -1635,7 +1690,18 @@ function LogCard({ icon, title, desc, items }: { icon: ReactNode; title: string;
         <p className="mt-2 text-sm text-[var(--dim)]">{t("logEmpty")}</p>
       ) : (
         <>
-          <ul className="mt-2 space-y-2">{shown.map((a) => (<li key={a.id} className="flex items-baseline justify-between gap-3 text-sm"><p className="min-w-0 flex-1 text-sm">{a.message}{a.amountKt != null && (<span className={`ml-1.5 whitespace-nowrap font-bold ${a.amountKt >= 0 ? "text-emerald-300" : "text-red-300"}`}>{a.amountKt >= 0 ? "+" : ""}{fmt(a.amountKt)} KT</span>)}</p><span className="shrink-0 text-xs text-[var(--dim)]">{fmtDateTime(a.createdAt)}</span></li>))}</ul>
+          <ul className="mt-1">{shown.map((a) => {
+            const ic = logIcon(a.kind);
+            return (
+              <li key={a.id} className="flex items-start gap-2 border-b border-white/5 py-1.5 last:border-b-0">
+                <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${ic.box}`}>{ic.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <ExpandableText className="text-[13px] leading-snug">{a.message}{a.amountKt != null && (<span className={`ml-1.5 whitespace-nowrap font-bold ${a.amountKt >= 0 ? "text-emerald-300" : "text-red-300"}`}>{a.amountKt >= 0 ? "+" : ""}{fmt(a.amountKt)} KT</span>)}</ExpandableText>
+                </div>
+                <span className="shrink-0 pt-1 text-[11px] text-[var(--dim)]">{fmtTime(a.createdAt)}</span>
+              </li>
+            );
+          })}</ul>
           {items.length > 5 && (
             <button type="button" onClick={() => setExpanded((v) => !v)} className="btn-press mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm font-bold text-cyan-300">
               {expanded ? t("logShowLess") : t("logShowMore", { n: items.length - 5 })}

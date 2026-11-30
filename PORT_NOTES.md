@@ -3226,3 +3226,8 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Lihat selengkapnya global: ExpandableText default hideToggle=true (40 pemakaian App.tsx); tombol log "Lihat selengkapnya (N lagi)" tetap (komponen lain). Kunci expandMore/expandLess kini MATI. Tombol scan ramping: py-2.5→py-2, text-sm→text-xs.
 - Jebakan: dump.mjs TIDAK terima argv (hardcode) — dump sebelum/sesudah dengan sed bundlePath di /tmp/harness/dump.mjs lalu salin hasilnya.
 - Verifikasi: typecheck bersih, suite 211/211 (5.691 expects; jalan pertama 1 fail = flake lama, diulang lolos), harness 93/93 + 91/91 + 95/95 + 90/90 + 97/97 + 92/92 + 94/94, boot 6/6. Live: main-M5ZKHSFP.js + /api/health 200. Sync 81 entri.
+
+## 2026-11-30 — Aturan WD ramping (commit ab2f9c8, bundle main-J3EL2WX2.js, LIVE)
+- Hapus poin no. 2 (minimum dua tingkat + server) & no. 5 (Kendali/manual) dari <ol> tab WD + kamus id/en/ru (wdRule2a/2b/2c/2d + wdRule5). Daftar kini 4 poin; form WD tidak diubah.
+- dump-wd.mjs baru (klik tab WD; marker rasio-tetap/minimum-dua-tingkat/pusat-kendali/jumlah <li>); render.mjs: 4 cek WD baru.
+- Verifikasi: typecheck bersih, suite 211/211 (jalan pertama 1 fail = flake lama, diulang lolos 2x), harness 97/97 + 95/95 + 99/99 + 94/94 + 101/101 + 96/96 + 98/98, boot 6/6. Live: main-J3EL2WX2.js + /api/health 200. Sync 82 entri.
