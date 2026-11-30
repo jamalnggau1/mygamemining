@@ -1338,7 +1338,7 @@ export function App() {
                       })}
                     </ul>
                     {exp.allMined ? (
-                      <button type="button" onClick={() => complete.mutate()} disabled={complete.isPending} className="btn-press inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 font-display text-sm text-black disabled:opacity-40"><RocketIcon size={16} /> {t("completeBtn", { bonus: fmt(exp.completionBonusKt) })}</button>
+                      <button type="button" onClick={() => complete.mutate()} disabled={complete.isPending} className="btn-press inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2 font-display text-xs text-black disabled:opacity-40"><RocketIcon size={14} /> {t("completeBtn", { bonus: fmt(exp.completionBonusKt) })}</button>
                     ) : (
                       <p className="text-xs text-[var(--dim)]">{t("completeHint", { bonus: fmt(exp.completionBonusKt) })}</p>
                     )}
@@ -1350,7 +1350,7 @@ export function App() {
                     <SatelliteIcon size={15} /> {t("abandonBtn", { cost: exp.abandonEnergyCost })}
                   </button>
                 )}
-                {p.energy < 5 && !job && (<p className="mt-2.5 text-sm font-bold text-red-300">{t("lowEnergy", { dur: fmtDur(p.regenSeconds) })}</p>)}
+                {p.energy < 5 && !job && (<p className="mt-2.5 text-xs font-bold text-red-300">{t("lowEnergy", { dur: fmtDur(p.regenSeconds) })}</p>)}
               </div>
             </div>
 

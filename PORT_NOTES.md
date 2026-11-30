@@ -3231,3 +3231,9 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Hapus poin no. 2 (minimum dua tingkat + server) & no. 5 (Kendali/manual) dari <ol> tab WD + kamus id/en/ru (wdRule2a/2b/2c/2d + wdRule5). Daftar kini 4 poin; form WD tidak diubah.
 - dump-wd.mjs baru (klik tab WD; marker rasio-tetap/minimum-dua-tingkat/pusat-kendali/jumlah <li>); render.mjs: 4 cek WD baru.
 - Verifikasi: typecheck bersih, suite 211/211 (jalan pertama 1 fail = flake lama, diulang lolos 2x), harness 97/97 + 95/95 + 99/99 + 94/94 + 101/101 + 96/96 + 98/98, boot 6/6. Live: main-J3EL2WX2.js + /api/health 200. Sync 82 entri.
+
+## 2026-11-30 — Log ringkas opsi A (commit c51074c, bundle main-BUPDEPKA.js, LIVE)
+- LogCard: kotak ikon 28px per kind (logIcon, 25 kind; ikon baru EyeIcon + CoinIcon), teks 13px clamp 2 baris via ExpandableText (ketuk untuk membuka), jam saja via fmtTime baru, pembatas border-white/5. Tombol "Lihat selengkapnya" tidak berubah.
+- Fixture baru gamestate-log.json (9 entri dari log asli owner) + dump-log.mjs (jalan dengan TZ=Asia/Makassar); render.mjs: 3 cek log baru di kedua kartu.
+- Perhatian: kartu log hanya muncul bila activity.length > 0; fixture plain (0 entri) tidak menampilkan log.
+- Verifikasi: typecheck bersih, suite 211/211, harness 100/100 + 95/95 + 102/102 + 94/94 + 101/101 + 99/99 + 101/101 + log 100/100, boot 6/6. Live: main-BUPDEPKA.js + /api/health 200. Sync 83 entri. Restore tes ke-26 sebelum push (VM restart, /tmp hilang).
