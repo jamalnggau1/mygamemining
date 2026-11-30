@@ -1706,7 +1706,7 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data:
                     <RocketIcon size={16} /> {jobActive ? t("travelBusy") : p.energy < m.travelCost ? t("travelNeedPower", { cost: fmt(m.travelCost) }) : m.travelCost === 0 ? t("travelFree") : t("travelGo", { cost: fmt(m.travelCost) })}
                   </button>
                 ) : (
-                  <p className="mt-3 rounded-xl bg-[var(--surface2)] px-4 py-2 text-center text-sm font-bold text-[var(--dim)]">{t("mapLockedText", { sector: m.minLayer })}</p>
+                  <p className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-[var(--surface2)] px-4 py-2 text-center text-sm font-bold text-[var(--dim)]"><LockIcon size={14} /> {t("mapLockedText", { sector: m.minLayer })}</p>
                 )
               )}
             </div>
@@ -1714,9 +1714,9 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data:
         );
       })}
       {!p.premium.active && (
-        <button type="button" onClick={onGoPremium} className="btn-press flex w-full items-center gap-3 rounded-2xl border-2 border-amber-400/50 bg-amber-400/10 p-3 text-left">
-          <span className="text-amber-300"><CrownIcon size={26} /></span>
-          <span><span className="block font-display text-sm text-amber-200">{t("mapsPromoTitle")}</span><span className="block text-sm text-[var(--dim)]">{t("mapsPromoDesc")}</span></span>
+        <button type="button" onClick={onGoPremium} className="btn-press flex w-full items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-2 text-left">
+          <span className="text-amber-300"><CrownIcon size={20} /></span>
+          <span><span className="block font-display text-xs text-amber-200">{t("mapsPromoTitle")}</span><span className="block text-xs text-[var(--dim)]">{t("mapsPromoDesc")}</span></span>
         </button>
       )}
     </section>

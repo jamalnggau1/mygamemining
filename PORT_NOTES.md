@@ -3209,3 +3209,9 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - render.mjs: 4 cek Peta baru (judul, teks intro, font text-xs, clamp 2 baris). Harness naik +4 per fixture.
 - Jebakan: check-boot gagal sekali karena /tmp/harness/check-boot.mjs masih menunjuk bundle lama — tiap ganti bundle, salin SEMUA skrip (render/check-boot/dump*) dari mirror ke /tmp/harness, bukan sebagian.
 - Verifikasi: typecheck bersih, suite 211/211 (5.688 expects), harness 88/88 + 86/86 + 90/90 + 85/85 + 92/92 + 87/87 + 89/89, boot 6/6. Live: main-IG2ZN4AR.js + /api/health 200. Sync 78 entri.
+
+## 2026-11-30 — Kartu Peta ramping lanjutan (commit 4690c09, bundle main-UIGUHO2U.js, LIVE)
+- Owner minta 4 penyesuaian di kartu intro Peta: judul 16→14px (text-sm), intro 12→13px (text-[13px] — harus agak gede dari sectorHowTo 12px di bawahnya), sectorHowTo turun sedikit (mt-1.5→mt-3), peringatan job "Ada operasi yang sedang berjalan…" 14→12px (text-xs).
+- dump-maps.mjs marker diperbarui (maps-intro-13px); render.mjs: cek Peta diperbarui (intro 13px, judul text-sm, sectorHowTo mt-3, peringatan text-xs bila muncul — hanya di fixture ber-job aktif).
+- Verifikasi: typecheck bersih, suite 211/211 (5.688 expects), harness 90/90 + 88/88 + 92/92 + 87/87 + 95/95 + 90/90 + 91/91, boot 6/6. Live: main-UIGUHO2U.js + /api/health 200. Sync 79 entri.
+- Sela: background job sempat menghapus bullet "Nav 4-3 + tombol kecil" dari MEMORY.md — dikembalikan utuh dari diff watcher sebelum push ini.
