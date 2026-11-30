@@ -3215,3 +3215,8 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - dump-maps.mjs marker diperbarui (maps-intro-13px); render.mjs: cek Peta diperbarui (intro 13px, judul text-sm, sectorHowTo mt-3, peringatan text-xs bila muncul — hanya di fixture ber-job aktif).
 - Verifikasi: typecheck bersih, suite 211/211 (5.688 expects), harness 90/90 + 88/88 + 92/92 + 87/87 + 95/95 + 90/90 + 91/91, boot 6/6. Live: main-UIGUHO2U.js + /api/health 200. Sync 79 entri.
 - Sela: background job sempat menghapus bullet "Nav 4-3 + tombol kecil" dari MEMORY.md — dikembalikan utuh dari diff watcher sebelum push ini.
+
+## 2026-11-30 — Gembok + Premium ramping di Peta (commit 343dbf8, bundle main-PKKVDXXA.js, LIVE)
+- Label peta terkunci: kata "Terkunci — " diganti `<LockIcon size={14} />` (ikon yang sama dengan badge sektor); kalimat jadi "Selesaikan ekspedisi sampai Sektor {sector} untuk membuka peta ini". Prefix dihapus dari kamus id/en/ru (mapLockedText). Label jadi flex justify-center gap-1.5.
+- Kartu Premium di bawah peta dirampingkan: p-3→p-2, judul+deskripsi text-sm→text-xs, CrownIcon 26→20, border-2→border. Isi teks tidak diubah. Kartu ini memakai mapsPromoTitle/Desc — mapsPremiumCta1/2 terkonfirmasi MATI (duplikat, tidak dipakai di App.tsx); masuk daftar dead-key cleanup.
+- Verifikasi: typecheck bersih, suite 211/211 (5.688 expects), harness 92/92 + 90/90 + 94/94 + 89/89 + 97/97 + 92/92 + 93/93, boot 6/6. Live: main-PKKVDXXA.js + /api/health 200. Sync 80 entri.

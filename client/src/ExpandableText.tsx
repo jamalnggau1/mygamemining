@@ -5,16 +5,17 @@
 // Komunitas, Kendali, aturan WD) supaya layar tetap padat tapi tidak
 // ada informasi yang hilang.
 //
-// Perilaku:
-// - Tertutup: teks di-clamp ke `lines` baris; di bawahnya muncul
-//   tombol kecil "Lihat selengkapnya ▾" (warna aksen, chevron).
-// - Terbuka: teks penuh tampil; tombol menjadi "Tutup ▴".
+// Perilaku (sejak 2026-11-30 tombol "Lihat selengkapnya" TIDAK
+// dirender di mana pun — lihat hideToggle di bawah; yang tersisa
+// hanya preview + ketuk teks untuk membuka/menutup):
+// - Tertutup: teks di-clamp ke `lines` baris.
+// - Terbuka: teks penuh tampil.
 // - Mengetuk teksnya sendiri juga membuka/menutup (bila teksnya
 //   memang lebih panjang dari preview).
-// - Bila teksnya muat dalam preview, tombol tidak muncul dan teks
-//   tidak bisa diklik (tidak ada yang perlu dibuka) — diukur lewat
-//   scrollHeight vs clientHeight, dicek ulang setelah font dimuat
-//   dan saat ukuran layar berubah.
+// - Bila teksnya muat dalam preview, teks tidak bisa diklik
+//   (tidak ada yang perlu dibuka) — diukur lewat scrollHeight vs
+//   clientHeight, dicek ulang setelah font dimuat dan saat ukuran
+//   layar berubah.
 // - Inline expand/collapse saja — tidak ada modal atau layar baru.
 // - children berupa ReactNode, jadi bekerja dengan trich()
 //   (**tebal**/*miring*) maupun string biasa.
@@ -33,15 +34,17 @@ export function ExpandableText({
   children,
   lines = 2,
   className = "",
-  hideToggle = false,
+  hideToggle = true,
 }: {
   children: ReactNode;
   lines?: number;
   className?: string;
-  // hideToggle (owner 2026-11-30, kartu intro Peta): tombol
-  // "Lihat selengkapnya" TIDAK dirender — preview tetap tampil
-  // (clamp) dan teksnya sendiri tetap bisa diketuk untuk membuka/
-  // menutup (toggle di div sudah ada dari dulu).
+  // hideToggle — DEFAULT true (owner 2026-11-30): tombol
+  // "Lihat selengkapnya" TIDAK dirender di mana pun; preview tetap
+  // tampil (clamp) dan teksnya sendiri tetap bisa diketuk untuk
+  // membuka/menutup (toggle di div sudah ada dari dulu). Pengecualian:
+  // kartu Log Misi/Log Ekonomi punya tombol "Lihat selengkapnya
+  // (N lagi)" sendiri (bukan ExpandableText) dan TETAP ada.
   hideToggle?: boolean;
 }) {
   const [open, setOpen] = useState(false);
