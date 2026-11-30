@@ -1652,10 +1652,10 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium }: { data:
   return (
     <section className="mt-3 space-y-3">
       <div className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-3">
-        <h2 className="font-display text-base">{t("mapsTitle")}</h2>
-        <ExpandableText hideToggle className="mt-0.5 text-xs text-[var(--dim)]">{trich("mapsIntro", { layer: p.layer })}</ExpandableText>
-        <p className="mt-1.5 text-xs leading-snug text-[var(--dim)]">{t("sectorHowTo")}</p>
-        {jobActive && (<p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-200"><span className="mt-0.5 shrink-0"><AlertIcon size={15} /></span> {t("mapsJobActive")}</p>)}
+        <h2 className="font-display text-sm">{t("mapsTitle")}</h2>
+        <ExpandableText hideToggle className="mt-0.5 text-[13px] text-[var(--dim)]">{trich("mapsIntro", { layer: p.layer })}</ExpandableText>
+        <p className="mt-3 text-xs leading-snug text-[var(--dim)]">{t("sectorHowTo")}</p>
+        {jobActive && (<p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200"><span className="mt-0.5 shrink-0"><AlertIcon size={15} /></span> {t("mapsJobActive")}</p>)}
       </div>
       {data.maps.map((m) => {
         const img = MAP_IMAGES[m.image] ?? asteroidImg;

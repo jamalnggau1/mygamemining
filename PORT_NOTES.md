@@ -3201,3 +3201,11 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Komponen baru di App.tsx: StoreIcon + FlaskIcon (IconShell, stroke 1.8, gaya sama). Tabs def: pasar → StoreIcon, lab → FlaskIcon. SatelliteIcon + BookIcon tetap dipakai di tempat lain (batalkan ekspedisi, ringkasan aturan, pill scan peta, kartu pasar, cara Lab) — tidak dihapus.
 - Restore tes ke-25: VM restart lagi, /tmp hilang; kali ini apt-get update cepat (25 detik, 71,7 MB, mirror kencang) — beda dengan restore ke-24 yang 8,5 menit.
 - Verifikasi: typecheck bersih, suite 211/211 (5.690 expects), harness 84/84 + 82/82 + 86/86 + 81/81 + 88/88 + 83/83 + 85/85, boot 6/6. Live: main-3PWRAAS3.js + /api/health 200. Sync 77 entri.
+
+## 2026-11-30 — Intro Peta ramping (commit 7ea0fcd, bundle main-IG2ZN4AR.js, LIVE)
+- Owner: kartu intro Peta kegemukan; "Lihat selengkapnya" dihapus, preview tetap, teks diketuk untuk membuka; font diperkecil.
+- ExpandableText dapat prop `hideToggle` (tombol tidak dirender; toggle di div teks + aria-expanded tetap). Dipakai HANYA di intro Peta (App.tsx PetaTab): text-sm → text-xs. Judul tetap text-base. Tombol di tempat lain tidak berubah.
+- dump-maps.mjs baru (klik tab Peta lalu dump; pratinjau preview-peta-ramping.html). Catatan: tombol ExpandableText tidak pernah muncul di jsdom (butuh layout asli) — pratinjau hanya menunjukkan font; hilangnya tombol + ketuk-teks hanya terverifikasi dari kode + HP asli.
+- render.mjs: 4 cek Peta baru (judul, teks intro, font text-xs, clamp 2 baris). Harness naik +4 per fixture.
+- Jebakan: check-boot gagal sekali karena /tmp/harness/check-boot.mjs masih menunjuk bundle lama — tiap ganti bundle, salin SEMUA skrip (render/check-boot/dump*) dari mirror ke /tmp/harness, bukan sebagian.
+- Verifikasi: typecheck bersih, suite 211/211 (5.688 expects), harness 88/88 + 86/86 + 90/90 + 85/85 + 92/92 + 87/87 + 89/89, boot 6/6. Live: main-IG2ZN4AR.js + /api/health 200. Sync 78 entri.
