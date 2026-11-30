@@ -33,10 +33,16 @@ export function ExpandableText({
   children,
   lines = 2,
   className = "",
+  hideToggle = false,
 }: {
   children: ReactNode;
   lines?: number;
   className?: string;
+  // hideToggle (owner 2026-11-30, kartu intro Peta): tombol
+  // "Lihat selengkapnya" TIDAK dirender — preview tetap tampil
+  // (clamp) dan teksnya sendiri tetap bisa diketuk untuk membuka/
+  // menutup (toggle di div sudah ada dari dulu).
+  hideToggle?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -69,11 +75,12 @@ export function ExpandableText({
       <div
         ref={textRef}
         onClick={toggle}
+        aria-expanded={hideToggle && interactive ? open : undefined}
         className={`${className} ${open ? "" : CLAMP_CLASS[lines] ?? "line-clamp-2"}${interactive ? " cursor-pointer" : ""}`}
       >
         {children}
       </div>
-      {interactive && (
+      {interactive && !hideToggle && (
         <button
           type="button"
           onClick={(e) => {

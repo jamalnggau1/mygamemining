@@ -3195,3 +3195,9 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Revert (kalau owner bilang jelek): push ulang dari commit 817fb88 (nav pill atas 4-3, bundle main-U5AU6NE2.js).
 - Restore tes ke-24: VM fresh tanpa Postgres; apt-get update pertama macet 0 CPU (kill), update kedua selesai 8,5 mnt (mirror lambat 64 kB/s), lalu install postgresql-16 + restore. Update pertama yang kena timeout 150 detik tampak rc=0 padahal belum selesai (rc itu milik `tail`, bukan apt) — daftar paket tidak lengkap, postgresql-16 tidak ketemu.
 - Verifikasi: typecheck bersih, suite 211/211 (5.690 expects), harness 84/84 + 82/82 + 86/86 + 81/81 + 88/88 + 83/83 + 85/85, boot 6/6. Live: main-2PSNWS7G.js + /api/health 200. Sync 76 entri.
+
+## 2026-11-30 — Ikon nav Jual + Lab (commit 2e02d90, bundle main-3PWRAAS3.js, LIVE)
+- Owner: nav bawah keren, tinggal ikon Jual (satelit) dan Lab (buku) tidak pas. Dikirim pratinjau preview-ikon-jual-lab.html (4 opsi tiap tab, gambar besar + contoh tombol nav ukuran asli). Owner pilih: Jual B (toko/pasar), Lab A (labu erlenmeyer).
+- Komponen baru di App.tsx: StoreIcon + FlaskIcon (IconShell, stroke 1.8, gaya sama). Tabs def: pasar → StoreIcon, lab → FlaskIcon. SatelliteIcon + BookIcon tetap dipakai di tempat lain (batalkan ekspedisi, ringkasan aturan, pill scan peta, kartu pasar, cara Lab) — tidak dihapus.
+- Restore tes ke-25: VM restart lagi, /tmp hilang; kali ini apt-get update cepat (25 detik, 71,7 MB, mirror kencang) — beda dengan restore ke-24 yang 8,5 menit.
+- Verifikasi: typecheck bersih, suite 211/211 (5.690 expects), harness 84/84 + 82/82 + 86/86 + 81/81 + 88/88 + 83/83 + 85/85, boot 6/6. Live: main-3PWRAAS3.js + /api/health 200. Sync 77 entri.
