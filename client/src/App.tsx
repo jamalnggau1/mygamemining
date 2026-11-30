@@ -742,6 +742,9 @@ export function App() {
   const [bannerId, setBannerId] = useState(0);
   const showBanner = (kind: "good" | "bad" | "info", text: ReactNode) => { setBanner({ kind, text }); setBannerId((i) => i + 1); if (kind === "bad") playError(); };
   const [burst, setBurst] = useState<Burst | null>(null);
+  // Pop-up perayaan saat klaim hasil bor berhasil — gambar mineral
+  // + jumlahnya tampil besar, karena banner kecil gampang terlewat.
+  const [claimCelebration, setClaimCelebration] = useState<{ oreId: string; oreName: string; qty: number; isRare: boolean; hullHit: boolean; repairFeeKt: number } | null>(null);
   const [balanceGlow, setBalanceGlow] = useState(false);
   // True while an AdsGram rewarded ad is playing — the "Tonton Iklan"
   // button stays disabled so a second ad cannot be opened mid-play.
@@ -836,15 +839,13 @@ export function App() {
         playSuccess();
       } else if (r.jammed) {
         showBanner("bad", (<span className="inline-flex items-center gap-1.5"><AlertIcon size={15} /> {t("collectJammed", { ore: r.oreName ?? t("oreFallback") })}</span>));
-      } else if (r.isRare) {
-        showBanner("good", (<span className="inline-flex items-center gap-1.5"><SparkleIcon size={15} /> {t("collectRare", { ore: r.oreName ?? t("oreFallback"), qty: r.qty })}{r.hullHit ? t("collectRareHull", { fee: fmt(r.repairFeeKt) }) : ""}</span>));
-        fireBurst("rare");
-      } else if (r.hullHit) {
-        showBanner("bad", t("collectHull", { ore: r.oreName ?? t("oreFallback"), qty: r.qty, fee: fmt(r.repairFeeKt) }));
-        fireBurst("mine");
       } else {
-        showBanner("info", t("collectOk", { ore: r.oreName ?? t("oreFallback"), qty: r.qty }));
-        fireBurst("mine");
+        // Klaim bor berhasil (biasa / langka / lambung kena): pop-up
+        // perayaan menggantikan banner kecil — gambar mineral +
+        // jumlahnya terlihat jelas, bukan sebaris teks.
+        setClaimCelebration({ oreId: r.oreId ?? "", oreName: r.oreName ?? t("oreFallback"), qty: r.qty, isRare: r.isRare, hullHit: r.hullHit, repairFeeKt: r.repairFeeKt });
+        playClaim();
+        fireBurst(r.isRare ? "rare" : "mine");
       }
       refresh();
     },
@@ -1111,6 +1112,22 @@ export function App() {
       )}
       <div aria-hidden="true" className="bg-[var(--bg)] pt-safe" />
       {burst && <ConfettiLayer burst={burst} />}
+      {claimCelebration && (() => {
+        const ore = data.ores.find((o) => o.id === claimCelebration.oreId);
+        return (
+          <div role="dialog" aria-label={t("claimCelebrationTitle")} className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div aria-hidden="true" className="absolute inset-0 bg-black/60" onClick={() => setClaimCelebration(null)} />
+            <div className="claim-pop relative w-full max-w-xs rounded-2xl border border-white/15 bg-[var(--surface)] px-5 py-6 text-center shadow-2xl">
+              <span aria-hidden="true" className="mx-auto flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border border-white/20" style={{ backgroundColor: (ore?.color ?? "#9a9186") + "33" }}><OreIcon id={ore?.icon ?? claimCelebration.oreId} color={ore?.color ?? "#9a9186"} size={56} fill /></span>
+              <p className="font-display mt-3 text-xl font-black">{claimCelebration.isRare ? t("claimCelebrationRare") : t("claimCelebrationTitle")}</p>
+              <p className="mt-1 text-base font-bold">{claimCelebration.oreName} <span className="font-display text-2xl">×{claimCelebration.qty}</span></p>
+              <p className="mt-1 text-sm text-[var(--dim)]">{t("claimCelebrationCargo")}</p>
+              {claimCelebration.hullHit && (<p className="mt-2 text-xs text-[var(--dim)]">{t("claimCelebrationFee", { fee: fmt(claimCelebration.repairFeeKt) })}</p>)}
+              <button type="button" onClick={() => setClaimCelebration(null)} className="btn-press mt-4 w-full rounded-xl bg-emerald-400 px-4 py-2 text-sm font-bold text-black">{t("claimCelebrationClose")}</button>
+            </div>
+          </div>
+        );
+      })()}
       {/* HERO REALISTIS */}
       <div className="relative overflow-hidden">
         <img src={heroImg} alt={t("heroImgAlt")} className="animate-hero-zoom h-[180px] w-full object-cover sm:h-[240px]" />
