@@ -21,7 +21,15 @@ import psycheImg from "./assets/map-psyche.webp";
 import kuiperImg from "./assets/map-kuiper.webp";
 import ktLogoImg from "./assets/kt-logo.webp";
 import droneAttackImg from "./assets/drone-serbu.webp";
+import droneAttackLv2Img from "./assets/drone-serbu-lv2.webp";
+import droneAttackLv3Img from "./assets/drone-serbu-lv3.webp";
+import droneAttackLv4Img from "./assets/drone-serbu-lv4.webp";
+import droneAttackLv5Img from "./assets/drone-serbu-lv5.webp";
 import droneDefenseImg from "./assets/drone-perisai.webp";
+import droneDefenseLv2Img from "./assets/drone-perisai-lv2.webp";
+import droneDefenseLv3Img from "./assets/drone-perisai-lv3.webp";
+import droneDefenseLv4Img from "./assets/drone-perisai-lv4.webp";
+import droneDefenseLv5Img from "./assets/drone-perisai-lv5.webp";
 import dungeonGuardianImg from "./assets/dungeon-guardian.webp";
 import oreRegolithImg from "./assets/ores/ore-regolith.webp";
 import oreKondritImg from "./assets/ores/ore-kondrit.webp";
@@ -68,6 +76,31 @@ const MAP_IMAGES: Record<string, string> = {
   psyche: psycheImg,
   kuiper: kuiperImg,
 };
+
+/** Model drone per level (2026-11-30): Serbu/Perisai Lv1 memakai
+ *  gambar lama; Lv2–Lv5 gambar evolusi sendiri (makin tinggi makin
+ *  besar/berlapis baja). */
+const TROOP_IMGS: Record<"attack" | "defense", string[]> = {
+  attack: [droneAttackImg, droneAttackLv2Img, droneAttackLv3Img, droneAttackLv4Img, droneAttackLv5Img],
+  defense: [droneDefenseImg, droneDefenseLv2Img, droneDefenseLv3Img, droneDefenseLv4Img, droneDefenseLv5Img],
+};
+function troopImg(kind: "attack" | "defense", level: number): string {
+  const arr = TROOP_IMGS[kind];
+  return arr[Math.min(5, Math.max(1, level)) - 1]!;
+}
+/** Warna tier per level pasukan (2026-11-30): Lv1 hijau, Lv2 biru,
+ *  Lv3 ungu, Lv4 oranye, Lv5 merah — latar/border/glow kotak gambar. */
+function tierBox(level: number): string {
+  switch (Math.min(5, Math.max(1, level))) {
+    case 1: return "border-emerald-400/70 bg-emerald-500/15 shadow-[0_0_14px_rgba(52,211,153,0.30)]";
+    case 2: return "border-sky-400/70 bg-sky-500/15 shadow-[0_0_14px_rgba(56,189,248,0.30)]";
+    case 3: return "border-violet-400/70 bg-violet-500/15 shadow-[0_0_14px_rgba(167,139,250,0.30)]";
+    case 4: return "border-orange-400/70 bg-orange-500/15 shadow-[0_0_14px_rgba(251,146,60,0.30)]";
+    default: return "border-red-400/70 bg-red-500/15 shadow-[0_0_14px_rgba(248,113,113,0.30)]";
+  }
+}
+/** Treatment bos untuk Penjaga Gua (Lv 200): latar hitam-merah. */
+const GUARDIAN_BOX = "border-red-500/70 bg-black/50 shadow-[0_0_16px_rgba(239,68,68,0.35)]";
 
 type GameState = ApiResponse<typeof api, "getGameState">;
 type Wd = GameState["withdrawals"][number];
@@ -1125,7 +1158,7 @@ export function App() {
       if (!r.ok) { showResult(false, r.error, ""); refresh(); return; }
       if (r.won) fireBurst("rare");
       showResult(true, null, r.won
-        ? (r.defenderIsGuardian ? t("dungeonGuardianWin") : t("dungeonChallengeWin"))
+        ? (r.defenderIsGuardian ? (r.isHolder ? t("dungeonGuardianWin") : t("dungeonGuardianHit", { hp: r.guardianHp ?? 0 })) : t("dungeonChallengeWin"))
         : (r.defenderIsGuardian ? t("dungeonGuardianLose", { dead: r.dead }) : t("dungeonChallengeLose", { dead: r.dead })));
       refresh();
     },
@@ -1782,12 +1815,12 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDun
        *  merah; ketuk → layar arena fullscreen sendiri (bukan nav
        *  bawah). Gambar Penjaga Gua di samping kiri. */}
       <button type="button" onClick={onOpenDungeon} className="btn-press flex w-full items-center gap-3 rounded-2xl border border-red-500/60 bg-[#1a0505] p-3 text-left">
-        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-16 w-16 shrink-0 rounded-xl border border-red-500/50 object-cover object-top" />
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-16 w-16 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
           <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
           <span className="mt-1 block text-xs font-bold text-red-300">{data.dungeon.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(data.dungeon.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(data.dungeon.nextOpensAt).getTime(), now) })}</span>
-          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : data.dungeon.guardian.alive ? t("dungeonGuardianAlive", { power: data.dungeon.guardian.power }) : t("dungeonGuardianEmpty")}</span>
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : data.dungeon.guardian.alive ? t("dungeonGuardianAlive") : t("dungeonGuardianEmpty")}</span>
         </span>
         <ChevronRightIcon size={18} />
       </button>
@@ -1891,15 +1924,25 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${d.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{d.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span>
         </div>
         <p className="mt-1 text-xs font-bold text-red-300">{d.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(d.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(d.nextOpensAt).getTime(), now) })}</p>
-        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderPower", { power: d.holder.defensePower })}` : d.guardian.alive ? t("dungeonGuardianAlive", { power: d.guardian.power }) : t("dungeonGuardianEmpty")}</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderDefense", { n: d.holder.defenseCount, level: d.holder.defenseLevel })}` : d.guardian.alive ? t("dungeonGuardianAlive") : t("dungeonGuardianEmpty")}</p>
         {mine?.isHolder && (<p className="mt-1 text-xs font-bold text-emerald-300">{t("dungeonYouHold")}</p>)}
       </div>
-      {/* Panel Penjaga Gua (2026-11-30): gambar monster di samping kiri. */}
-      <div className="flex items-center gap-3 rounded-2xl border border-red-500/50 bg-[#1a0505] p-3">
-        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-20 w-20 shrink-0 rounded-xl border border-red-500/50 object-cover object-top" />
-        <div className="min-w-0">
-          <p className="font-display text-sm text-red-100">{t("dungeonGuardianName")}</p>
-          <p className="mt-0.5 text-xs font-bold text-red-300">{t("dungeonGuardianPower", { power: d.guardian.power })}</p>
+      <p className="text-xs text-[var(--dim)]">{t("dungeonPowerHint")}</p>
+      {/* Panel Penjaga Gua (2026-11-30): gambar monster di samping kiri,
+       *  treatment bos hitam-merah + label Lv 200 + bar HP. Angka
+       *  kekuatan musuh TIDAK ditampilkan (pemain menghitung sendiri). */}
+      <div className={`flex items-center gap-3 rounded-2xl border-2 p-3 ${GUARDIAN_BOX}`}>
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-20 w-20 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-sm text-red-100">{t("dungeonGuardianName")} <span className="ml-1 rounded-full bg-red-500/30 px-2 py-0.5 text-[10px] font-bold text-red-200">{t("dungeonGuardianLevel", { level: d.guardian.level })}</span></p>
+          {d.guardian.alive && (
+            <>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-black/40" role="progressbar" aria-valuenow={d.guardian.hp} aria-valuemax={d.guardian.maxHp}>
+                <div className="h-full rounded-full bg-red-500" style={{ width: `${Math.max(0, Math.min(100, (d.guardian.hp / Math.max(1, d.guardian.maxHp)) * 100))}%` }} />
+              </div>
+              <p className="mt-1 text-xs font-bold text-red-300">{t("dungeonGuardianHp", { hp: d.guardian.hp, max: d.guardian.maxHp })}</p>
+            </>
+          )}
           <p className="mt-0.5 text-xs text-red-200/80">{d.guardian.alive ? t("dungeonGuardianHint") : t("dungeonGuardianDead")}</p>
         </div>
       </div>
@@ -1907,8 +1950,8 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
         <h3 className="font-display text-sm">{t("dungeonMyTroops")}</h3>
         {mine && (mine.attack > 0 || mine.defense > 0) ? (
           <ul className="mt-2 space-y-1 text-sm">
-            <li className="flex items-center justify-between gap-2"><span>{t("labTroopAttackName")}: {mine.attack}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
-            <li className="flex items-center justify-between gap-2"><span>{t("labTroopDefenseName")}: {mine.defense}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
+            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.attack.level)}`} />{t("labTroopAttackName")}: {mine.attack}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
+            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("defense", data.pvp.troops.defense.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.defense.level)}`} />{t("labTroopDefenseName")}: {mine.defense}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
             <li className="text-sm font-bold">{t("dungeonKills", { n: mine.kills })}</li>
           </ul>
         ) : (
@@ -2248,8 +2291,8 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
   const overMult = pvp.camp.used >= pvp.camp.capacity ? pvp.camp.used - pvp.camp.capacity + 2 : 1;
   const trainName = training == null ? null : training.kind === "attack" ? t("labTroopAttackName") : t("labTroopDefenseName");
   const troops = [
-    { kind: "attack" as const, name: t("labTroopAttackName"), desc: t("labTroopAttackDesc"), state: pvp.troops.attack, icon: <AttackDroneIcon size={18} />, accent: "text-red-300", img: droneAttackImg },
-    { kind: "defense" as const, name: t("labTroopDefenseName"), desc: t("labTroopDefenseDesc"), state: pvp.troops.defense, icon: <DefenseDroneIcon size={18} />, accent: "text-sky-300", img: droneDefenseImg },
+    { kind: "attack" as const, name: t("labTroopAttackName"), desc: t("labTroopAttackDesc"), state: pvp.troops.attack, icon: <AttackDroneIcon size={18} />, accent: "text-red-300", img: troopImg("attack", pvp.troops.attack.level) },
+    { kind: "defense" as const, name: t("labTroopDefenseName"), desc: t("labTroopDefenseDesc"), state: pvp.troops.defense, icon: <DefenseDroneIcon size={18} />, accent: "text-sky-300", img: troopImg("defense", pvp.troops.defense.level) },
   ];
   return (
     <section className="mt-3 space-y-3">
@@ -2288,7 +2331,7 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
       {troops.map((tr) => (
         <div key={tr.kind} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
           <div className="flex items-start gap-2.5">
-            <img src={tr.img} alt={tr.name} className="aspect-square h-20 w-20 shrink-0 rounded-xl object-cover" />
+            <img src={tr.img} alt={tr.name} className={`aspect-square h-20 w-20 shrink-0 rounded-xl border-2 object-cover ${tierBox(tr.state.level)}`} />
             <div className="min-w-0 flex-1">
               <h3 className="inline-flex items-center gap-2 text-sm font-bold"><span className={tr.accent}>{tr.icon}</span> {tr.name}</h3>
               <p className="mt-1 text-sm font-bold">{t("labOwned", { count: tr.state.count, level: tr.state.level, power: tr.state.power })}</p>

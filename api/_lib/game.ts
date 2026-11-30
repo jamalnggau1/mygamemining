@@ -1877,12 +1877,28 @@ export const DUNGEON_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const DUNGEON_PRIZE_FIRST_KT = 500;
 /** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
 export const DUNGEON_KILL_KT = 1;
-/** Kekuatan Penjaga Gua (monster NPC, hanya bertahan — tidak pernah
- *  menyerang). Butuh 6 Serbu Lv1 (60) atau setara untuk mengalahkannya. */
+/** Kekuatan dasar Penjaga Gua (monster NPC, hanya bertahan — tidak
+ *  pernah menyerang). Power SAAT INI = ceil(50 × HP/150): HP penuh
+ *  → 50, HP 100 → 34, HP 50 → 17, HP 1 → 1. */
 export const DUNGEON_GUARDIAN_POWER = 50;
-/** Level Penjaga Gua untuk rumus korban: Lv3 → yang kalah lawan
- *  penjaga kehilangan 40% Serbu penyerang (min 1). */
-export const DUNGEON_GUARDIAN_LEVEL = 3;
+/** Level tampil Penjaga Gua: Lv 200 (bos). Untuk rumus korban:
+ *  yang kalah lawan penjaga kehilangan SEMUA Serbu penyerang
+ *  (10% + 10% × 200 melebihi 100%, cap jumlah yang ada). */
+export const DUNGEON_GUARDIAN_LEVEL = 200;
+/** HP penuh Penjaga Gua tiap minggu (migrasi 0017). Tiap Serang
+ *  Penjaga memberi damage = kekuatan Serbu penyerang — menang atau
+ *  kalah, penjaga tetap berdarah. HP 0 → penjaga mati. */
+export const DUNGEON_GUARDIAN_MAX_HP = 150;
+
+/** Kekuatan Penjaga Gua pada HP tertentu — makin sekarat makin
+ *  lemah. HP 0 → 0 (sudah mati). */
+export function dungeonGuardianPower(hp: number): number {
+  if (hp <= 0) return 0;
+  return Math.max(
+    1,
+    Math.ceil((DUNGEON_GUARDIAN_POWER * hp) / DUNGEON_GUARDIAN_MAX_HP),
+  );
+}
 /** WITA = UTC+8 tetap, tanpa DST. */
 const WITA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
@@ -1963,6 +1979,31 @@ async function loadDungeonDeployments(
   }
 }
 
+/** State Penjaga Gua minggu ini. Baris tidak ada = penjaga hidup
+ *  HP penuh. Migrasi 0016/0017 belum jalan → penjaga dianggap
+ *  hidup HP penuh (fail-closed). Penjaga yang sudah kalah
+ *  dilaporkan HP 0. */
+async function loadDungeonGuardian(
+  db: Db,
+  weekStart: Date,
+): Promise<{ defeated: boolean; hp: number }> {
+  try {
+    const rows = await db
+      .select()
+      .from(schema.dungeonWeek)
+      .where(eq(schema.dungeonWeek.weekStart, weekStart));
+    const row = rows[0];
+    if (!row) return { defeated: false, hp: DUNGEON_GUARDIAN_MAX_HP };
+    if (row.guardianDefeated) return { defeated: true, hp: 0 };
+    return {
+      defeated: false,
+      hp: row.guardianHp ?? DUNGEON_GUARDIAN_MAX_HP,
+    };
+  } catch {
+    return { defeated: false, hp: DUNGEON_GUARDIAN_MAX_HP };
+  }
+}
+
 /** Apakah Penjaga Gua minggu ini sudah kalah. Baris tidak ada =
  *  penjaga masih hidup. Migrasi 0016 belum jalan → penjaga dianggap
  *  hidup (fail-closed: deploy tidak langsung menempati). */
@@ -1970,34 +2011,32 @@ async function isDungeonGuardianDefeated(
   db: Db,
   weekStart: Date,
 ): Promise<boolean> {
-  try {
-    const rows = await db
-      .select()
-      .from(schema.dungeonWeek)
-      .where(eq(schema.dungeonWeek.weekStart, weekStart));
-    return rows[0]?.guardianDefeated ?? false;
-  } catch {
-    return false;
-  }
+  return (await loadDungeonGuardian(db, weekStart)).defeated;
 }
 
-/** Menandai Penjaga Gua minggu ini sudah kalah (sekali kalah, tidak
- *  kembali sampai minggu baru). Gagal diam-diam bila migrasi 0016
- *  belum jalan — penempati tetap tercatat lewat deployment. */
-async function markDungeonGuardianDefeated(
+/** Simpan HP Penjaga Gua minggu ini (upsert). HP 0 juga menandai
+ *  penjaga kalah (sekali kalah, tidak kembali sampai minggu baru).
+ *  Gagal diam-diam bila migrasi 0016/0017 belum jalan. */
+async function saveDungeonGuardian(
   db: Db,
   weekStart: Date,
+  hp: number,
 ): Promise<void> {
   try {
+    const clamped = Math.max(0, hp);
     await db
       .insert(schema.dungeonWeek)
-      .values({ weekStart, guardianDefeated: true })
+      .values({
+        weekStart,
+        guardianDefeated: clamped <= 0,
+        guardianHp: clamped,
+      })
       .onConflictDoUpdate({
         target: [schema.dungeonWeek.weekStart],
-        set: { guardianDefeated: true },
+        set: { guardianDefeated: clamped <= 0, guardianHp: clamped },
       });
   } catch {
-    // migrasi 0016 belum jalan
+    // migrasi 0016/0017 belum jalan
   }
 }
 
@@ -3323,13 +3362,17 @@ export const gameActions = {
           .object({
             playerId: z.number(),
             name: z.string(),
-            attackPower: z.number(),
-            defensePower: z.number(),
+            attackCount: z.number(),
+            attackLevel: z.number(),
+            defenseCount: z.number(),
+            defenseLevel: z.number(),
           })
           .nullable(),
         guardian: z.object({
           alive: z.boolean(),
-          power: z.number(),
+          hp: z.number(),
+          maxHp: z.number(),
+          level: z.number(),
         }),
         myDeployment: z
           .object({
@@ -3561,7 +3604,7 @@ export const gameActions = {
       const dungeonHolderTroops = dungeonHolderDep
         ? await loadTroops(db, dungeonHolderDep.playerId)
         : null;
-      const dungeonGuardianDefeated = await isDungeonGuardianDefeated(
+      const dungeonGuardian = await loadDungeonGuardian(
         db,
         dungeonWeek,
       );
@@ -3579,14 +3622,13 @@ export const gameActions = {
               playerId: dungeonHolderDep.playerId,
               name:
                 dungeonNames.get(dungeonHolderDep.playerId) ?? "Pemain",
-              attackPower: troopPower(
-                dungeonHolderDep.attack,
-                dungeonHolderTroops?.attack.level ?? 1,
-              ),
-              defensePower: troopPower(
-                dungeonHolderDep.defense,
-                dungeonHolderTroops?.defense.level ?? 1,
-              ),
+              // Angka kekuatan MUSUH disembunyikan (2026-11-30) —
+              // yang dikirim: jumlah + level, pemain menghitung
+              // sendiri (kekuatan = jumlah × (6 + 4 × level)).
+              attackCount: dungeonHolderDep.attack,
+              attackLevel: dungeonHolderTroops?.attack.level ?? 1,
+              defenseCount: dungeonHolderDep.defense,
+              defenseLevel: dungeonHolderTroops?.defense.level ?? 1,
             }
           : null,
         myDeployment: dungeonMyDep
@@ -3606,8 +3648,10 @@ export const gameActions = {
             }
           : null,
         guardian: {
-          alive: !dungeonGuardianDefeated,
-          power: DUNGEON_GUARDIAN_POWER,
+          alive: !dungeonGuardian.defeated,
+          hp: dungeonGuardian.hp,
+          maxHp: DUNGEON_GUARDIAN_MAX_HP,
+          level: DUNGEON_GUARDIAN_LEVEL,
         },
         leaderboard: [...dungeonDeps]
           .sort((a, b) => b.kills - a.kills || a.playerId - b.playerId)
@@ -5016,7 +5060,7 @@ export const gameActions = {
 
   dungeonDeploy: defineGameAction({
     description:
-      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. While the Guardian of the Cave still lives, deploying does NOT occupy the cave — the deployed Attack Drones must defeat the Guardian (power 50) via dungeonChallenge first. Once the Guardian is defeated for the week, deploying into an empty cave occupies it at once. Reinforcing while already holding keeps the hold.",
+      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. While the Guardian of the Cave still lives, deploying does NOT occupy the cave — the deployed Attack Drones must defeat the Guardian (Lv 200, HP 150) via dungeonChallenge first. Once the Guardian is defeated for the week, deploying into an empty cave occupies it at once. Reinforcing while already holding keeps the hold.",
     request: z.object({
       attack: z.number().int().min(0).max(TROOP_MAX_COUNT),
       defense: z.number().int().min(0).max(TROOP_MAX_COUNT),
@@ -5104,7 +5148,7 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (power 50, defense only) — winning it occupies the cave for the week, losing it costs 40% of the attacking Attack Drones and the Guardian stays alive. Deterministic — higher power wins, a tie goes to the defender. The loser takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count (Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (Lv 200, HP 150, defense only) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(50 × HP/150), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) costs no casualties; losing a round costs ALL attacking Attack Drones. HP 0 kills the Guardian and the challenger occupies the cave for the week. Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count (Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5115,6 +5159,8 @@ export const gameActions = {
       dead: z.number(),
       myKills: z.number(),
       isHolder: z.boolean(),
+      // HP Penjaga Gua setelah serangan ini (null bila lawannya penempati).
+      guardianHp: z.number().nullable(),
     }),
     async handler(_args, session) {
       const db = getDb();
@@ -5132,6 +5178,7 @@ export const gameActions = {
         dead: 0,
         myKills: 0,
         isHolder: false,
+        guardianHp: null as number | null,
       });
       await settleDungeonWeeks(db, dungeonNow());
       const nowMs = dungeonNow();
@@ -5142,71 +5189,83 @@ export const gameActions = {
       if (!mine || mine.attack <= 0) return fail(S.errDungeonNoAttack);
       const holder = deps.find((d) => d.isHolder) ?? null;
       if (!holder) {
-        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC,
-        // kekuatan 50, hanya bertahan). Penjaga sudah kalah minggu
-        // ini → tidak ada yang bisa diserang ("kirim pasukan dulu").
-        if (await isDungeonGuardianDefeated(db, weekStart))
-          return fail(S.errDungeonNoHolder);
+        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC
+        // Lv 200, HP 150, hanya bertahan). Tiap serangan memberi
+        // damage = kekuatan Serbu penyerang — menang atau kalah,
+        // penjaga tetap berdarah. Menang ronde (serang > power
+        // penjaga saat ini) = tanpa korban; kalah ronde = SEMUA
+        // Serbu gugur (level 200). Power penjaga saat ini =
+        // ceil(50 × HP/150) — makin sekarat makin lemah. HP 0 →
+        // penjaga mati → penantang menempati. Penjaga sudah kalah
+        // minggu ini → tidak ada yang bisa diserang ("kirim
+        // pasukan dulu").
+        const g = await loadDungeonGuardian(db, weekStart);
+        if (g.defeated) return fail(S.errDungeonNoHolder);
         const myTroops = await loadTroops(db, p.id);
         const attackerPower = troopPower(mine.attack, myTroops.attack.level);
-        const defenderPower = DUNGEON_GUARDIAN_POWER;
+        const defenderPower = dungeonGuardianPower(g.hp);
+        const damage = attackerPower;
+        const hpAfter = Math.max(0, g.hp - damage);
         const won = attackerPower > defenderPower; // seri = penjaga bertahan
         const defenderName = S.dungeonGuardianName;
-        if (won) {
-          // Penjaga kalah untuk minggu ini — TIDAK memberi kill
-          // (bukan kill pemain); penantang jadi penempati.
-          await markDungeonGuardianDefeated(db, weekStart);
-          mine.isHolder = true;
-          await saveDungeonDeployment(db, mine);
+        const dead = won
+          ? 0
+          : dungeonCasualties(mine.attack, DUNGEON_GUARDIAN_LEVEL);
+        if (!won) mine.attack = 0; // semua Serbu gugur, tidak ada yang pulang
+        await saveDungeonGuardian(db, weekStart, hpAfter);
+        if (hpAfter <= 0) mine.isHolder = true;
+        await saveDungeonDeployment(db, mine);
+        if (hpAfter <= 0) {
+          // Penjaga mati — penantang menempati (tanpa kill).
           await logActivity(
             db,
             p.id,
             "dungeon_guardian",
-            S.logDungeonGuardianWin(attackerPower, defenderPower),
+            S.logDungeonGuardianWin(attackerPower, defenderPower, damage),
             null,
           );
-          return {
-            ok: true,
-            error: null,
-            won: true,
-            attackerPower,
-            defenderPower,
-            defenderName,
-            defenderIsGuardian: true,
-            dead: 0,
-            myKills: mine.kills,
-            isHolder: true,
-          };
+        } else if (won) {
+          // Ronde menang tapi penjaga masih hidup — berdarah, belum menempati.
+          await logActivity(
+            db,
+            p.id,
+            "dungeon_guardian",
+            S.logDungeonGuardianHit(
+              damage,
+              hpAfter,
+              attackerPower,
+              defenderPower,
+            ),
+            null,
+          );
+        } else {
+          // Kalah ronde: semua Serbu gugur, penjaga tetap berdarah.
+          await logActivity(
+            db,
+            p.id,
+            "dungeon_guardian",
+            S.logDungeonGuardianLose(
+              dead,
+              attackerPower,
+              defenderPower,
+              damage,
+              hpAfter,
+            ),
+            null,
+          );
         }
-        // Kalah: korban di Serbu-ku (40% — penjaga level 3); sisanya
-        // pulang ke camp. Penjaga tetap hidup dan tidak dapat kill.
-        const dead = dungeonCasualties(
-          mine.attack,
-          DUNGEON_GUARDIAN_LEVEL,
-        );
-        const attackLeft = mine.attack - dead;
-        if (attackLeft > 0)
-          await adjustCampTroops(db, p.id, "attack", attackLeft);
-        mine.attack = 0;
-        await saveDungeonDeployment(db, mine);
-        await logActivity(
-          db,
-          p.id,
-          "dungeon_guardian",
-          S.logDungeonGuardianLose(dead, attackerPower, defenderPower),
-          null,
-        );
         return {
           ok: true,
           error: null,
-          won: false,
+          won,
           attackerPower,
           defenderPower,
           defenderName,
           defenderIsGuardian: true,
           dead,
           myKills: mine.kills,
-          isHolder: false,
+          isHolder: mine.isHolder,
+          guardianHp: hpAfter,
         };
       }
       if (holder.playerId === p.id)
@@ -5280,6 +5339,7 @@ export const gameActions = {
           dead,
           myKills: mine.kills,
           isHolder: true,
+          guardianHp: null,
         };
       }
       // Kalah: korban di Serbu-ku (10% + 10% × level Perisai
@@ -5307,6 +5367,7 @@ export const gameActions = {
         dead,
         myKills: mine.kills,
         isHolder: false,
+        guardianHp: null,
       };
     },
   }),

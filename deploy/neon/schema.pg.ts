@@ -415,7 +415,9 @@ export const dungeonDeployment = pgTable(
 // minggu — apakah Penjaga Gua minggu itu sudah kalah. Penjaga TIDAK
 // kembali: sekali kalah, dungeon kosong tanpa penjaga sampai minggu
 // baru. Baris DIHAPUS saat settlement minggu itu (minggu baru mulai
-// dengan penjaga hidup lagi).
+// dengan penjaga hidup lagi). guardian_hp (migrasi 0017): HP
+// penjaga minggu itu, 150 penuh — tiap serangan mengurangi HP
+// sebesar kekuatan Serbu penyerang; HP 0 = penjaga mati.
 export const dungeonWeek = pgTable("dungeon_week", {
   weekStart: timestamp("week_start", {
     withTimezone: true,
@@ -424,6 +426,7 @@ export const dungeonWeek = pgTable("dungeon_week", {
     .primaryKey()
     .notNull(),
   guardianDefeated: boolean("guardian_defeated").notNull().default(false),
+  guardianHp: integer("guardian_hp").notNull().default(150),
 });
 
 // Referral (2026-11-20): satu baris per pemain yang diundang —
