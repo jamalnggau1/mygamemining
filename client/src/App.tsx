@@ -303,6 +303,18 @@ export function SatelliteIcon({ size = 18 }: { size?: number }) {
     </IconShell>
   );
 }
+// Ikon nav Jual (owner 2026-11-30, pilih opsi B dari pratinjau):
+// toko/pasar — ganti SatelliteIcon yang tidak pas.
+export function StoreIcon({ size = 18 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M4.5 9.5 5.8 4.5h12.4l1.3 5" />
+      <path d="M4.5 9.5h15" />
+      <path d="M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5" />
+      <path d="M10 20v-5h4v5" />
+    </IconShell>
+  );
+}
 export function WrenchIcon({ size = 18 }: { size?: number }) {
   return (
     <IconShell size={size}>
@@ -431,6 +443,19 @@ export function BookIcon({ size = 16 }: { size?: number }) {
     <IconShell size={size}>
       <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17.5H6.5A2.5 2.5 0 0 0 4 22Z" />
       <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+    </IconShell>
+  );
+}
+// Ikon nav Lab (owner 2026-11-30, pilih opsi A dari pratinjau):
+// labu erlenmeyer — ganti BookIcon yang tidak pas.
+export function FlaskIcon({ size = 18 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M10 3.5h4" />
+      <path d="M10.8 3.5v5L6.2 17a2.2 2.2 0 0 0 2 3.2h7.6a2.2 2.2 0 0 0 2-3.2l-4.6-8.5v-5" />
+      <path d="M7.6 14h8.8" />
+      <circle cx="11" cy="16.8" r="0.9" />
+      <circle cx="13.6" cy="17.8" r="0.7" />
     </IconShell>
   );
 }
@@ -1090,11 +1115,11 @@ export function App() {
   const tabs: { id: Tab; label: string; icon: ReactNode; badge?: number }[] = [
     { id: "tambang", label: t("tabMine"), icon: <RocketIcon size={20} /> },
     { id: "peta", label: t("tabMaps"), icon: <MapIcon size={20} /> },
-    { id: "pasar", label: t("tabMarket"), icon: <SatelliteIcon size={20} />, badge: totalOreQty > 0 ? totalOreQty : undefined },
+    { id: "pasar", label: t("tabMarket"), icon: <StoreIcon size={20} />, badge: totalOreQty > 0 ? totalOreQty : undefined },
     { id: "wd", label: t("tabWd"), icon: <GemIcon size={20} /> },
     { id: "misi", label: t("tabMisi"), icon: <GiftIcon size={20} />, badge: p.canClaimDailyBonus ? 1 : undefined },
     { id: "hangar", label: t("tabTroops"), icon: <SwordsIcon size={20} />, badge: trainReady ? 1 : undefined },
-    { id: "lab", label: t("tabLab"), icon: <BookIcon size={20} />, badge: researchReady ? 1 : undefined },
+    { id: "lab", label: t("tabLab"), icon: <FlaskIcon size={20} />, badge: researchReady ? 1 : undefined },
   ];
   // Tab Kendali hanya untuk pemilik — pemain biasa tidak pernah
   // melihatnya (server tetap yang menegakkan: aksi Kendali ditolak
