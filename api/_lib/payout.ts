@@ -21,7 +21,14 @@
 //   history: penerima + jumlah + hanya event SETELAH pengiriman);
 //   hash dari pengirim hanya dipakai sebagai petunjuk, bukan bukti.
 
-import { Address, beginCell, toNano, type Cell } from "@ton/core";
+import {
+  Address,
+  beginCell,
+  external,
+  storeMessage,
+  toNano,
+  type Cell,
+} from "@ton/core";
 import { toRawAddress } from "./ton.js";
 
 /** Library TON (@ton/ton + @ton/crypto) dimuat MALAS (dynamic import),
@@ -283,7 +290,28 @@ export async function getWalletSeqnoViaTonApi(
   );
 }
 
-/** Kirim pesan eksternal (BOC) ke jaringan TON lewat TonAPI
+/** Bungkus body yang sudah ditandatangani menjadi pesan eksternal
+ *  LENGKAP (ext_in_msg_info + tujuan + body) — persis yang dibuat
+ *  `provider.external()` di @ton/ton sebelum mengirim.
+ *
+ *  Latar (2026-12-01, WD owner gagal lagi): `createTransfer` hanya
+ *  mengembalikan BODY yang ditandatangani (tanda tangan + pesan),
+ *  BUKAN pesan eksternal — amplopnya dibuat provider saat
+ *  `wallet.send`. Perbaikan sebelumnya mengirim body mentah ke
+ *  TonAPI, dan lite server menolaknya: "external message is not a
+ *  (Message Any)". Helper ini membangun amplopnya secara eksplisit.
+ *  `init` tidak disertakan: dompet payout sudah aktif (seqno terbaca),
+ *  sama seperti logika provider (init hanya bila belum ter-deploy). */
+export function buildExternalMessageCell(
+  to: Address,
+  body: Cell,
+): Cell {
+  const ext = external({ to, body });
+  return beginCell().store(storeMessage(ext)).endCell();
+}
+
+/** Kirim pesan eksternal LENGKAP (sel BOC berisi Message, dibuat
+ *  `buildExternalMessageCell`) ke jaringan TON lewat TonAPI
  *  (`POST /v2/blockchain/message`) — BUKAN lewat toncenter publik.
  *
  *  Latar (2026-12-01): `wallet.send` via toncenter kena 429
@@ -403,9 +431,14 @@ async function sendUsdtReal(
       internal({ to: jettonWalletAddress, value: ATTACHED_TON, body }),
     ],
   });
-  const msgHash = message.hash().toString("hex");
+  // createTransfer hanya mengembalikan BODY yang ditandatangani —
+  // bungkus dulu menjadi pesan eksternal lengkap (lihat
+  // buildExternalMessageCell), lalu hash AMPLOPnya yang dipakai
+  // sebagai msg hash (itulah hash pesan yang tampil di explorer).
+  const envelope = buildExternalMessageCell(address, message);
+  const msgHash = envelope.hash().toString("hex");
   try {
-    await sendBocViaTonApi(message);
+    await sendBocViaTonApi(envelope);
   } catch (e) {
     throw new Error(
       `Gagal mengirim ke jaringan TON: ${shortPayoutError(e)}`,
