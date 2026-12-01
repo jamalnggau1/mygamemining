@@ -3283,13 +3283,16 @@ function buildChannelWdPost(args: {
   address: string;
   hash: string;
 }): string {
+  // Bahasa postingan channel = INGGRIS (standar, owner 2026-12-01) —
+  // channel adalah bukti pembayaran publik untuk semua pemain, jadi
+  // satu bahasa saja: "Withdrawal Paid", angka format Inggris.
   const hash = args.hash.trim();
   return [
-    `<b>#${args.number} — WD Dibayar ✅</b>`,
-    `💰 ${fmtNum(args.amountUsdt, "id")} USDT (${fmtNum(args.amountKt, "id")} KT)`,
+    `<b>#${args.number} — Withdrawal Paid ✅</b>`,
+    `💰 ${fmtNum(args.amountUsdt, "en")} USDT (${fmtNum(args.amountKt, "en")} KT)`,
     `📬 <code>${maskTonAddress(args.address)}</code>`,
     `🔗 Hash: <code>${hash}</code>`,
-    `🔍 <a href="https://tonviewer.com/transaction/${hash}">Lihat di Tonviewer</a>`,
+    `🔍 <a href="https://tonviewer.com/transaction/${hash}">View on Tonviewer</a>`,
   ].join("\n");
 }
 
