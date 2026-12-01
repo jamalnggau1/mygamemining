@@ -282,6 +282,8 @@ export interface ServerStrings {
   errWdApproveNotPending: string;
   errWdPayNotApproved: string;
   errWdAlreadyDone: string;
+  errWdNotPaid: string;
+  errChannelPostFailed: string;
   errAdminOnly: string;
   errUnknownAction: (action: string) => string;
   // Activity log messages
@@ -568,6 +570,9 @@ const id: ServerStrings = {
   errWdApproveNotPending: "Hanya WD Menunggu yang bisa disetujui.",
   errWdPayNotApproved: "WD harus Disetujui dulu sebelum ditandai Dibayar.",
   errWdAlreadyDone: "WD ini sudah selesai diproses.",
+  errWdNotPaid: "WD ini belum berstatus Dibayar.",
+  errChannelPostFailed:
+    "Gagal mengirim pengumuman ke channel — pastikan bot sudah jadi admin channel. WD tetap dibayar.",
   errPayoutInProgress: "Pengiriman otomatis sedang berjalan — tunggu sebentar.",
   errPayoutUncertain:
     "Status pengiriman tidak pasti — periksa dompet payout sebelum kirim ulang, atau tandai dibayar manual dengan hash-nya.",
@@ -872,6 +877,9 @@ const en: ServerStrings = {
   errWdApproveNotPending: "Only a Pending withdrawal can be approved.",
   errWdPayNotApproved: "A withdrawal must be Approved before it can be marked Paid.",
   errWdAlreadyDone: "This withdrawal has already been processed.",
+  errWdNotPaid: "This withdrawal is not Paid yet.",
+  errChannelPostFailed:
+    "Could not post the announcement to the channel — make sure the bot is a channel admin. The withdrawal is still paid.",
   errPayoutInProgress: "Automatic payout is already in progress — please wait a moment.",
   errPayoutUncertain:
     "Payout status is uncertain — check the payout wallet before retrying, or mark it paid manually with its hash.",
@@ -1177,6 +1185,9 @@ const ru: ServerStrings = {
   errWdApproveNotPending: "Одобрить можно только вывод в статусе «Ожидание».",
   errWdPayNotApproved: "Вывод должен быть сначала одобрен, прежде чем его можно отметить оплаченным.",
   errWdAlreadyDone: "Этот вывод уже обработан.",
+  errWdNotPaid: "Этот вывод ещё не выплачен.",
+  errChannelPostFailed:
+    "Не удалось отправить объявление в канал — убедитесь, что бот является администратором канала. Вывод при этом выплачен.",
   errPayoutInProgress: "Автовыплата уже выполняется — подождите немного.",
   errPayoutUncertain:
     "Статус выплаты неясен — проверьте кошелёк выплат, прежде чем повторять, или отметьте оплаченным вручную с хешем.",
