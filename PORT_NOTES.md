@@ -3259,3 +3259,5 @@ Owner pilih varian E dari 7 contoh klik (A 660 Hz, B berat 330 Hz, C tajam 1400 
 - Revisi Penjaga Gua (LIVE 2026-11-30, commit 3e945f5, bundle main-7ILCEQVK.js; migrasi 0016 dijalankan owner di Neon sebelum push; gambar dungeon-guardian.webp diupload via GitHub web UI, commit 1ba09d8, di luar manifest). Sync 88 entri.
 
 - Revisi tier + HP penjaga (DIBANGUN 2026-11-30, BELUM DI-PUSH — migrasi 0017 dulu di Neon): warna tier Lv1 hijau/Lv2 biru/Lv3 ungu/Lv4 oranye/Lv5 merah + 8 gambar baru drone-serbu/perisai-lv2..lv5 (upload via GitHub web UI saat push); penjaga Lv 200 + HP 150 (damage = power Serbu, power = ceil(50×HP/150), kalah ronde = semua Serbu gugur); angka kekuatan musuh disembunyikan (hint rumus di arena, log tetap reveal). Suite 239/239 (verifikasi ulang sendiri), bundle main-KS6IHULH.js, pratinjau preview-dungeon-tiers-hp.html.
+
+- Revisi tier + HP penjaga (LIVE 2026-11-30, commit 110b7b6, bundle main-KS6IHULH.js; migrasi 0017 dijalankan owner di Neon sebelum push; 8 webp drone Lv2-5 diupload via GitHub web UI, commit 70139fd, di luar manifest). Sync 89 entri.

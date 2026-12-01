@@ -1947,6 +1947,17 @@ export function dungeonCasualties(
   return Math.min(loserCount, Math.max(1, Math.round(loserCount * pct)));
 }
 
+/** Korban dungeon yang MENANG (2026-12-01): pemenang juga berdarah
+ *  — 10% dari jumlah pasukan yang dipakainya, dibulatkan, minimal 1
+ *  bila punya pasukan. Berlaku di SEMUA pertarungan dungeon (ronde
+ *  lawan Penjaga Gua + challenge lawan penempati). Korban pemenang
+ *  TIDAK masuk hitungan kill (kill tetap = korban pihak kalah yang
+ *  dibuat pemenang). */
+export function dungeonWinnerCasualties(winnerCount: number): number {
+  if (winnerCount <= 0) return 0;
+  return Math.min(winnerCount, Math.max(1, Math.round(winnerCount * 0.1)));
+}
+
 export type DungeonDeployment = {
   playerId: number;
   weekStart: Date;
@@ -5148,7 +5159,7 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (Lv 200, HP 150, defense only) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(50 × HP/150), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) costs no casualties; losing a round costs ALL attacking Attack Drones. HP 0 kills the Guardian and the challenger occupies the cave for the week. Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count (Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (Lv 200, HP 150, defense only) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(50 × HP/150), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) also costs the winner 10% of their Attack Drones (min 1) — both sides bleed; losing a round costs ALL attacking Attack Drones. HP 0 kills the Guardian and the challenger occupies the cave for the week (even with 0 Attack Drones left — the next challenger with any Attack power takes it at once). Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count only (the winner's own 10% casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5193,10 +5204,11 @@ export const gameActions = {
         // Lv 200, HP 150, hanya bertahan). Tiap serangan memberi
         // damage = kekuatan Serbu penyerang — menang atau kalah,
         // penjaga tetap berdarah. Menang ronde (serang > power
-        // penjaga saat ini) = tanpa korban; kalah ronde = SEMUA
-        // Serbu gugur (level 200). Power penjaga saat ini =
-        // ceil(50 × HP/150) — makin sekarat makin lemah. HP 0 →
-        // penjaga mati → penantang menempati. Penjaga sudah kalah
+        // penjaga saat ini) = pemenang juga kehilangan 10% Serbu
+        // (min 1); kalah ronde = SEMUA Serbu gugur (level 200).
+        // Power penjaga saat ini = ceil(50 × HP/150) — makin sekarat
+        // makin lemah. HP 0 → penjaga mati → penantang menempati
+        // (walau Serbunya habis karena 10% itu). Penjaga sudah kalah
         // minggu ini → tidak ada yang bisa diserang ("kirim
         // pasukan dulu").
         const g = await loadDungeonGuardian(db, weekStart);
@@ -5208,12 +5220,18 @@ export const gameActions = {
         const hpAfter = Math.max(0, g.hp - damage);
         const won = attackerPower > defenderPower; // seri = penjaga bertahan
         const defenderName = S.dungeonGuardianName;
+        // Pemenang juga berdarah (2026-12-01): 10% Serbu penyerang
+        // gugur tiap ronde menang — penjaga TIDAK kehilangan pasukan
+        // (ia kehilangan HP, bukan kill). Kalah ronde = SEMUA Serbu
+        // gugur (level 200).
+        const winnerDead = won ? dungeonWinnerCasualties(mine.attack) : 0;
         const dead = won
           ? 0
           : dungeonCasualties(mine.attack, DUNGEON_GUARDIAN_LEVEL);
-        if (!won) mine.attack = 0; // semua Serbu gugur, tidak ada yang pulang
+        if (won) mine.attack -= winnerDead;
+        else mine.attack = 0; // semua Serbu gugur, tidak ada yang pulang
         await saveDungeonGuardian(db, weekStart, hpAfter);
-        if (hpAfter <= 0) mine.isHolder = true;
+        if (hpAfter <= 0) mine.isHolder = true; // TETAP menempati walau Serbu habis (0 pasukan)
         await saveDungeonDeployment(db, mine);
         if (hpAfter <= 0) {
           // Penjaga mati — penantang menempati (tanpa kill).
@@ -5221,7 +5239,12 @@ export const gameActions = {
             db,
             p.id,
             "dungeon_guardian",
-            S.logDungeonGuardianWin(attackerPower, defenderPower, damage),
+            S.logDungeonGuardianWin(
+              attackerPower,
+              defenderPower,
+              damage,
+              winnerDead,
+            ),
             null,
           );
         } else if (won) {
@@ -5235,6 +5258,7 @@ export const gameActions = {
               hpAfter,
               attackerPower,
               defenderPower,
+              winnerDead,
             ),
             null,
           );
@@ -5296,6 +5320,10 @@ export const gameActions = {
         holder.defense = 0;
         holder.isHolder = false;
         await saveDungeonDeployment(db, holder);
+        // Pemenang juga berdarah (2026-12-01): 10% Serbu-ku gugur —
+        // TIDAK masuk hitungan kill (kill = korban Perisai saja).
+        const winnerDead = dungeonWinnerCasualties(mine.attack);
+        mine.attack -= winnerDead;
         mine.kills += dead;
         mine.isHolder = true;
         await saveDungeonDeployment(db, mine);
@@ -5304,6 +5332,7 @@ export const gameActions = {
         const HS = serverStrings(holderLang);
         const deadName =
           dead > 0 ? troopName(troopDef("defense"), holderLang) : "";
+        const winnerDeadName = troopName(troopDef("attack"), holderLang);
         await logActivity(
           db,
           holder.playerId,
@@ -5314,6 +5343,8 @@ export const gameActions = {
             defenderPower,
             dead,
             deadName,
+            winnerDead,
+            winnerDeadName,
           ),
           null,
         );
@@ -5344,7 +5375,8 @@ export const gameActions = {
       }
       // Kalah: korban di Serbu-ku (10% + 10% × level Perisai
       // penempati); sisanya pulang ke camp. Perisai-ku (bila ada)
-      // tetap terdeploy. Kill penempati bertambah.
+      // tetap terdeploy. Kill penempati bertambah (korban Serbu-ku
+      // saja — 10% Perisai penempati TIDAK dihitung kill).
       const dead = dungeonCasualties(
         mine.attack,
         holderTroops.defense.level,
@@ -5355,6 +5387,10 @@ export const gameActions = {
       mine.attack = 0;
       await saveDungeonDeployment(db, mine);
       holder.kills += dead;
+      // Pemenang juga berdarah (2026-12-01): 10% Perisai penempati
+      // gugur — penempati TETAP menempati walau Perisainya habis
+      // (0 defense).
+      holder.defense -= dungeonWinnerCasualties(holder.defense);
       await saveDungeonDeployment(db, holder);
       return {
         ok: true,
