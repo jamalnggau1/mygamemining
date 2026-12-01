@@ -353,6 +353,7 @@ import {
   callBotApi,
   createInvoiceLink,
   parseInvoicePayload,
+  sendChannelMessage,
   sendTelegramMessage,
   setWebhook,
   STARS_WEBHOOK_URL,
@@ -3232,6 +3233,86 @@ function defineGameAction<Req extends z.ZodTypeAny, Res>(def: {
 } {
   return def;
 }
+
+// --- Pengumuman WD dibayar di channel (2026-12-01) --------------------
+// Setiap WD yang dibayar diumumkan ke channel resmi sebagai bukti
+// pembayaran publik: nomor urut (#N = WD ke-N yang dibayar), jumlah,
+// alamat dompet penerima DISINGKAT dan TANPA nama pemain (keputusan
+// owner 2026-12-01), hash lengkap + tautan Tonviewer.
+// Nomor dihitung dari urutan pembayaran (processedAt, lalu id) —
+// stabil walau pengumuman dikirim ulang. WD yang dibayar SEBELUM
+// fitur ini tetap terhitung, jadi nomor pertama bukan #1 bila sudah
+// ada WD yang dibayar sebelumnya; WD lama tidak diumumkan ulang.
+// Bahasa postingan Indonesia saja: channel komunitas berbahasa
+// Indonesia, bukan pesan per pemain.
+
+/** Singkat alamat TON: 4 karakter awal + … + 4 karakter akhir
+ *  ("UQCFBLKD…OD0tf"). Alamat lengkap tidak pernah tampil di
+ *  channel — cukup untuk mengenali dompet sendiri. */
+export function maskTonAddress(addr: string): string {
+  const a = addr.trim();
+  if (a.length <= 8) return a;
+  return `${a.slice(0, 4)}…${a.slice(-4)}`;
+}
+
+function buildChannelWdPost(args: {
+  number: number;
+  amountUsdt: number;
+  amountKt: number;
+  address: string;
+  hash: string;
+}): string {
+  const hash = args.hash.trim();
+  return [
+    `<b>#${args.number} — WD Dibayar ✅</b>`,
+    `💰 ${fmtNum(args.amountUsdt, "id")} USDT (${fmtNum(args.amountKt, "id")} KT)`,
+    `📬 <code>${maskTonAddress(args.address)}</code>`,
+    `🔗 Hash: <code>${hash}</code>`,
+    `🔍 <a href="https://tonviewer.com/transaction/${hash}">Lihat di Tonviewer</a>`,
+  ].join("\n");
+}
+
+/** Mengumumkan satu WD yang sudah dibayar ke channel resmi.
+ *  Mengembalikan { ok, number } — number = nomor urut #N (null bila
+ *  hash tidak ada). TIDAK PERNAH throw: gagal posting (bot belum
+ *  admin channel, jaringan) mengembalikan ok:false dan WD tetap
+ *  dibayar. Dipakai otomatis di markPaid dan manual lewat aksi
+ *  announceWdToChannel (kirim ulang memakai nomor yang sama). */
+async function announceWdPaidToChannel(
+  db: Db,
+  wd: typeof schema.wdRequests.$inferSelect,
+): Promise<{ ok: boolean; number: number | null }> {
+  const hash = (wd.txRef ?? "").trim();
+  if (!hash) return { ok: false, number: null };
+  try {
+    // Urutan pembayaran: processedAt dulu, id sebagai penyeimbang
+    // (dua WD yang dibayar di milidetik yang sama mustahil lewat
+    // approve manual, tapi tetap deterministik).
+    const paid = await db
+      .select({
+        id: schema.wdRequests.id,
+        processedAt: schema.wdRequests.processedAt,
+      })
+      .from(schema.wdRequests)
+      .where(eq(schema.wdRequests.status, "paid"))
+      .orderBy(schema.wdRequests.processedAt, schema.wdRequests.id);
+    const idx = paid.findIndex((r) => r.id === wd.id);
+    const number = idx >= 0 ? idx + 1 : paid.length;
+    const ok = await sendChannelMessage({
+      text: buildChannelWdPost({
+        number,
+        amountUsdt: wd.amountUsdt,
+        amountKt: wd.amountKt,
+        address: wd.walletAddress,
+        hash,
+      }),
+    });
+    return { ok, number };
+  } catch {
+    return { ok: false, number: null };
+  }
+}
+
 
 export const gameActions = {
   getGameState: defineGameAction({
@@ -6615,6 +6696,13 @@ export const gameActions = {
           T.wdNotifyPaid(wd.amountUsdt, txHash),
           "HTML",
         );
+        // Pengumuman publik ke channel (best-effort juga — gagal
+        // posting tidak menggagalkan penandaan dibayar; admin bisa
+        // kirim ulang dari kartu WD di Kendali).
+        await announceWdPaidToChannel(db, {
+          ...wd,
+          txRef: txHash ?? wd.txRef,
+        });
       };
       // Satu percobaan kirim otomatis: kirim + verifikasi on-chain.
       // Sukses → WD paid. Gagal kirim → tetap 'approved' +
@@ -6876,6 +6964,39 @@ export const gameActions = {
     },
   }),
 
+  announceWdToChannel: defineGameAction({
+    description:
+      "Admin action for the owner (Kendali tab): (re-)posts the public payment-proof announcement for a PAID withdrawal to the official channel. Recomputes the same #N number from payment order, so a re-post never renumbers. Fails when the WD is not paid or has no transaction hash.",
+    request: z.object({
+      wdId: z.number().int().positive(),
+    }),
+    response: resultShape.extend({
+      number: z.number().nullable(),
+    }),
+    async handler(args, session) {
+      const db = getDb();
+      const S = serverStrings(session.lang);
+      const rows = await db
+        .select()
+        .from(schema.wdRequests)
+        .where(eq(schema.wdRequests.id, args.wdId))
+        .limit(1);
+      const wd = rows[0];
+      if (!wd)
+        return { ok: false, error: S.errWdNotFound, number: null };
+      if (wd.status !== "paid")
+        return { ok: false, error: S.errWdNotPaid, number: null };
+      const r = await announceWdPaidToChannel(db, wd);
+      if (!r.ok)
+        return {
+          ok: false,
+          error: S.errChannelPostFailed,
+          number: r.number,
+        };
+      return { ok: true, error: null, number: r.number };
+    },
+  }),
+
   sendBroadcast: defineGameAction({
     description:
       "Admin action for the owner (Kendali tab): sends one Telegram message to every player who opened the game via Telegram. Sends sequentially with a ~50ms gap; a player who blocked the bot (Telegram 403) is counted as failed, never crashes the run. Returns sent/failed counts. No new env vars — BOT_TOKEN already in Vercel.",
@@ -6982,6 +7103,7 @@ export async function dispatchGameAction(
   // ok:false, aksi TIDAK dijalankan.
   const ADMIN_ACTIONS = new Set([
     "updateWithdrawal",
+    "announceWdToChannel",
     "confirmPremiumOrder",
     "rejectPremiumOrder",
     "grantPremium",

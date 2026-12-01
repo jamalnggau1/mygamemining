@@ -158,6 +158,7 @@ export const api: Api = {
   requestWithdrawal: (args) => callAction("requestWithdrawal", args),
   cancelWithdrawal: (args) => callAction("cancelWithdrawal", args),
   updateWithdrawal: (args) => callAction("updateWithdrawal", args),
+  announceWdToChannel: (args) => callAction("announceWdToChannel", args),
   clearPlayerFlag: (args) => callAction("clearPlayerFlag", args),
   sendBroadcast: (args) => callAction("sendBroadcast", args),
 };

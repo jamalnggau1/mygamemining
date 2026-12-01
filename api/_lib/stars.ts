@@ -229,6 +229,35 @@ export async function sendTelegramMessage(
   return r.ok;
 }
 
+/** Username channel resmi game. Dipakai pengumuman WD dibayar
+ *  (bukti pembayaran publik) dan pemeriksaan anggota untuk bonus
+ *  gabung channel. Bot HARUS admin channel — kalau tidak,
+ *  pengiriman ke channel ditolak Telegram (403). */
+export const CHANNEL_USERNAME = "@astra_mining_gram";
+
+/** Mengirim pesan ke channel resmi (bukan DM pemain). Dipakai
+ *  pengumuman WD dibayar — bukti pembayaran publik. TIDAK ada
+ *  tombol Mainkan (bukan pesan ke pemain) dan TIDAK ada preview
+ *  tautan (tautan Tonviewer sudah berupa <a>). Mengembalikan true
+ *  bila Telegram menerimanya, false bila token hilang / bot bukan
+ *  admin channel / jaringan gagal. TIDAK PERNAH throw. */
+export async function sendChannelMessage(
+  args: { text: string },
+  fetchImpl?: typeof fetch,
+): Promise<boolean> {
+  const r = await callBotApi<true>(
+    "sendMessage",
+    {
+      chat_id: CHANNEL_USERNAME,
+      text: args.text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    },
+    fetchImpl,
+  );
+  return r.ok;
+}
+
 /** Menjawab pre_checkout_query. Harus dijawab dalam ~10 detik —
  *  pemanggil (webhook) tidak boleh melakukan kerja berat sebelum
  *  ini. Mengembalikan true bila Telegram menerima jawabannya. */

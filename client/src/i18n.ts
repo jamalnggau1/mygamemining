@@ -682,6 +682,9 @@ const id: Dict = {
   wdTxRefLabel2: "Referensi transaksi USDT",
   wdTxRefPlaceholder: "Tempel hash transaksi setelah USDT terkirim",
   wdMarkPaid: "Tandai Dibayar",
+  wdAnnounceChannel: "Kirim ke channel",
+  wdAnnounceDone: "Pengumuman WD #{number} terkirim ke channel.",
+  wdAnnounceAria: "Kirim pengumuman WD nomor {id} ke channel",
 };
 
 const en: Dict = {
@@ -1263,6 +1266,9 @@ const en: Dict = {
   wdTxRefLabel2: "USDT transaction reference",
   wdTxRefPlaceholder: "Paste the transaction hash after the USDT is sent",
   wdMarkPaid: "Mark as Paid",
+  wdAnnounceChannel: "Post to channel",
+  wdAnnounceDone: "WD #{number} announcement posted to the channel.",
+  wdAnnounceAria: "Post WD #{id} announcement to the channel",
 };
 
 const ru: Dict = {
@@ -1844,6 +1850,9 @@ const ru: Dict = {
   wdTxRefLabel2: "Ссылка на транзакцию USDT",
   wdTxRefPlaceholder: "Вставь хеш транзакции после отправки USDT",
   wdMarkPaid: "Отметить «Выплачено»",
+  wdAnnounceChannel: "Отправить в канал",
+  wdAnnounceDone: "Объявление о выводе #{number} отправлено в канал.",
+  wdAnnounceAria: "Отправить объявление о выводе №{id} в канал",
 };
 
 export const DICTS: Record<Lang, Dict> = { id, en, ru };
