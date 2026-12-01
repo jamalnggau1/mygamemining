@@ -21,26 +21,8 @@
 //   history: penerima + jumlah + hanya event SETELAH pengiriman);
 //   hash dari pengirim hanya dipakai sebagai petunjuk, bukan bukti.
 
-// STUB IMPORT — BISECT PREVIEW (2026-12-01): import statis @ton/core +
-// ./ton diganti stub lokal. Versi all-lazy (tanpa eksekusi top-level)
-// TETAP crash di preview, jadi tersangka terakhir adalah import statis
-// ini sendiri. JANGAN DI-PUSH KE MAIN. File asli:
-// ~/workspace/payout-backup/payout-all-lazy.ts
-const Address = {
-  parse: (_s: string): any => {
-    throw new Error("stub Address");
-  },
-};
-const beginCell = (): any => {
-  throw new Error("stub beginCell");
-};
-const toNano = (_s: string): any => {
-  throw new Error("stub toNano");
-};
-type Cell = any;
-const toRawAddress = (_s: string): any => {
-  throw new Error("stub toRawAddress");
-};
+import { Address, beginCell, toNano, type Cell } from "@ton/core";
+import { toRawAddress } from "./ton.js";
 
 /** Library TON (@ton/ton + @ton/crypto) dimuat MALAS (dynamic import),
  *  bukan static import — pelajaran 2026-12-01: static import di file
@@ -51,18 +33,14 @@ const toRawAddress = (_s: string): any => {
  *  environment itu; kegagalan baru muncul saat approve/retry
  *  benar-benar mengirim, ditangkap sebagai error biasa, dan WD tetap
  *  bisa dibayar manual. @ton/core tetap static import: sudah terbukti
- *  jalan di Vercel berbulan-bulan lewat api/_lib/ton.ts.
- *  REVISI 2026-12-01 (bisect preview): lazy import SAJA tidak cukup —
- *  crash tetap terjadi, jadi SEMUA inisialisasi top-level (Address.parse,
- *  toNano, globalThis.fetch) juga dipindah ke pemakaian pertama. Modul
- *  ini sekarang TIDAK mengeksekusi apa pun saat dimuat. */
+ *  jalan di Vercel berbulan-bulan lewat api/_lib/ton.ts. */
 type TonLibs = {
-  TonClient: any;
-  WalletContractV4: any;
-  internal: any;
-  JettonMaster: any;
-  mnemonicValidate: (words: string[]) => Promise<boolean>;
-  mnemonicToWalletKey: (words: string[]) => Promise<PayoutKeyPair>;
+  TonClient: typeof import("@ton/ton").TonClient;
+  WalletContractV4: typeof import("@ton/ton").WalletContractV4;
+  internal: typeof import("@ton/ton").internal;
+  JettonMaster: typeof import("@ton/ton").JettonMaster;
+  mnemonicValidate: typeof import("@ton/crypto").mnemonicValidate;
+  mnemonicToWalletKey: typeof import("@ton/crypto").mnemonicToWalletKey;
 };
 let tonLibs: Promise<TonLibs> | null = null;
 async function loadTonLibs(): Promise<TonLibs> {
@@ -96,28 +74,20 @@ async function loadTonLibs(): Promise<TonLibs> {
  *  @ton/crypto sama sekali. */
 type PayoutKeyPair = { publicKey: Buffer; secretKey: Buffer };
 
-/** Master contract USDT (Jetton) di TON mainnet — alamat PUBLIK.
- *  Diparse MALAS (di getUsdtJettonMaster) — JANGAN panggil Address.parse
- *  di top-level modul: salah satu tersangka crash cold start (lihat
- *  komentar loadTonLibs di atas). */
-const USDT_JETTON_MASTER_RAW =
-  "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs";
-let usdtJettonMaster: Address | null = null;
-function getUsdtJettonMaster(): Address {
-  if (!usdtJettonMaster) {
-    usdtJettonMaster = Address.parse(USDT_JETTON_MASTER_RAW);
-  }
-  return usdtJettonMaster;
-}
+/** Master contract USDT (Jetton) di TON mainnet — alamat PUBLIK. */
+export const USDT_JETTON_MASTER = Address.parse(
+  "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+);
 
 /** 1 USDT = 1.000.000 unit (desimal 6). */
 const USDT_BASE_UNITS = 1_000_000;
 
 /** TON yang ditempel ke pesan transfer Jetton (kelebihan kembali ke
- *  dompet payout sebagai response; yang benar-benar terpakai ±0,015 TON)
- *  dan TON yang diteruskan ke jetton wallet penerima — dihitung di
- *  pemakaian pertama via toNano, BUKAN const top-level (lihat komentar
- *  loadTonLibs: modul ini tidak boleh mengeksekusi apa pun saat dimuat). */
+ *  dompet payout sebagai response; yang benar-benar terpakai ±0,015 TON). */
+const ATTACHED_TON = toNano("0.1");
+/** TON yang diteruskan ke jetton wallet penerima (untuk memproses
+ *  transfer masuk + notifikasi). */
+const FORWARD_TON = toNano("0.01");
 
 const TONAPI_BASE = "https://tonapi.io";
 const DEFAULT_TONCENTER_ENDPOINT =
@@ -155,14 +125,13 @@ export function resetPayoutTransportForTests(): void {
 }
 
 /** Test seam untuk fetch TonAPI saat verifikasi (dipakai bila transport
- *  asli diuji dengan fetch stub). Diambil dari globalThis saat dipakai,
- *  bukan saat modul dimuat. */
-let payoutFetch: typeof fetch | undefined;
+ *  asli diuji dengan fetch stub). */
+let payoutFetch: typeof fetch = globalThis.fetch;
 export function setPayoutFetchForTests(f: typeof fetch): void {
   payoutFetch = f;
 }
 export function resetPayoutFetchForTests(): void {
-  payoutFetch = undefined;
+  payoutFetch = globalThis.fetch;
 }
 
 /** Auto-payout aktif hanya bila seed dompet payout tersedia. */
@@ -203,7 +172,9 @@ export async function loadPayoutWallet(): Promise<{
   return { address: contract.address, keyPair };
 }
 
-async function getTonClient(): Promise<any> {
+async function getTonClient(): Promise<
+  InstanceType<TonLibs["TonClient"]>
+> {
   const { TonClient } = await loadTonLibs();
   return new TonClient({
     endpoint:
@@ -228,7 +199,7 @@ export function buildUsdtTransferBody(args: {
     .storeAddress(args.to)
     .storeAddress(args.responseDestination)
     .storeBit(0)
-    .storeCoins(toNano("0.01"))
+    .storeCoins(FORWARD_TON)
     .storeBit(0)
     .endCell();
 }
@@ -257,7 +228,7 @@ async function sendUsdtReal(
   } catch {
     throw new Error("Tidak bisa membaca dompet payout (jaringan TON)");
   }
-  const master = client.open(JettonMaster.create(getUsdtJettonMaster()));
+  const master = client.open(JettonMaster.create(USDT_JETTON_MASTER));
   let jettonWalletAddress: Address;
   try {
     jettonWalletAddress = await master.getWalletAddress(address);
@@ -276,7 +247,7 @@ async function sendUsdtReal(
     seqno,
     secretKey: keyPair.secretKey,
     messages: [
-      internal({ to: jettonWalletAddress, value: toNano("0.1"), body }),
+      internal({ to: jettonWalletAddress, value: ATTACHED_TON, body }),
     ],
   });
   const msgHash = message.hash().toString("hex");
@@ -323,13 +294,13 @@ export async function verifyUsdtReal(
     Math.round(amountUsdt * USDT_BASE_UNITS),
   ).toString();
   if (!toRaw) return { ok: false };
-  const f = fetchImpl ?? payoutFetch ?? globalThis.fetch;
+  const f = fetchImpl ?? payoutFetch;
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt > 0) await sleep(2000);
     let res: Response;
     try {
       res = await f(
-        `${TONAPI_BASE}/v2/accounts/${address.toString()}/jettons/${getUsdtJettonMaster().toString()}/history?limit=10`,
+        `${TONAPI_BASE}/v2/accounts/${address.toString()}/jettons/${USDT_JETTON_MASTER.toString()}/history?limit=10`,
         { headers: { Accept: "application/json" } },
       );
     } catch {

@@ -46,14 +46,12 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       database: "connected",
       tables: "ready",
       tablesFound: [...GAME_TABLES],
-      probe: "stub-1",
     });
   } catch (e) {
     res.status(503).json({
       ok: false,
       database: "unreachable",
       error: e instanceof Error ? e.message : "unknown error",
-      probe: "stub-1",
     });
   }
 }
