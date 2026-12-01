@@ -367,6 +367,13 @@ import {
   gramAmountForUsd,
   gramToNanoTon,
 } from "./gram-price.js";
+import {
+  PayoutNotVerifiedError,
+  executePayout,
+  getPayoutTransport,
+  isAutoPayoutEnabled,
+  shortPayoutError,
+} from "./payout.js";
 
 // ---------------------------------------------------------------------------
 // Game design constants
@@ -3166,6 +3173,10 @@ const wdShape = z.object({
   status: z.enum(["pending", "approved", "paid", "rejected", "cancelled"]),
   adminNote: z.string().nullable(),
   txRef: z.string().nullable(),
+  // Payout OTOMATIS (2026-12-01, migrasi 0019): status pengiriman USDT
+  // dari dompet payout server — 'idle' / 'sending' / 'sent' / 'failed'.
+  payoutStatus: z.enum(["idle", "sending", "sent", "failed"]),
+  payoutError: z.string().nullable(),
   createdAt: z.string(),
   processedAt: z.string().nullable(),
   // Anti-cheat: true bila pemilik WD sedang berisiko (risk_score > 0)
@@ -3185,6 +3196,8 @@ function toWd(row: WdRow, needsReview: boolean): z.infer<typeof wdShape> {
     status: row.status,
     adminNote: row.adminNote,
     txRef: row.txRef,
+    payoutStatus: row.payoutStatus,
+    payoutError: row.payoutError,
     createdAt: row.createdAt.toISOString(),
     processedAt: row.processedAt ? row.processedAt.toISOString() : null,
     needsReview,
@@ -6518,10 +6531,10 @@ export const gameActions = {
 
   updateWithdrawal: defineGameAction({
     description:
-      "Admin action for the owner: moves a withdrawal through the manual payout flow (pending → approved → paid, or rejected with a full KT refund). Records an optional note and USDT transaction reference.",
+      "Admin action for the owner: moves a withdrawal through the payout flow (pending → approved → paid, or rejected with a full KT refund). Records an optional note and USDT transaction reference. Approve sends USDT AUTOMATICALLY from the payout wallet when PAYOUT_WALLET_MNEMONIC is set (fail-closed to the manual flow when it is not); 'retryPayout' re-sends a failed payout or re-verifies one that was sent but not yet confirmed on-chain. Manual 'pay' (mark paid + pasted hash) stays as fallback.",
     request: z.object({
       wdId: z.number().int().positive(),
-      action: z.enum(["approve", "reject", "pay"]),
+      action: z.enum(["approve", "reject", "pay", "retryPayout"]),
       adminNote: z.string().trim().max(300).optional(),
       txRef: z.string().trim().max(120).optional(),
     }),
@@ -6529,6 +6542,8 @@ export const gameActions = {
       status: z
         .enum(["pending", "approved", "paid", "rejected", "cancelled"])
         .nullable(),
+      payoutStatus: z.enum(["idle", "sending", "sent", "failed"]).nullable(),
+      payoutError: z.string().nullable(),
     }),
     async handler(args, session) {
       const db = getDb();
@@ -6541,43 +6556,41 @@ export const gameActions = {
         .where(eq(schema.wdRequests.id, args.wdId))
         .limit(1);
       const wd = rows[0];
-      if (!wd) return { ok: false, error: S.errWdNotFound, status: null };
+      if (!wd)
+        return {
+          ok: false,
+          error: S.errWdNotFound,
+          status: null,
+          payoutStatus: null,
+          payoutError: null,
+        };
       // Saldo yang berubah adalah saldo PEMILIK WD, bukan saldo admin.
       const target = await loadPlayerRowOrNull(db, wd.playerId);
-      if (!target) return { ok: false, error: S.errWdOwnerNotFound, status: wd.status };
+      if (!target)
+        return {
+          ok: false,
+          error: S.errWdOwnerNotFound,
+          status: wd.status,
+          payoutStatus: wd.payoutStatus,
+          payoutError: wd.payoutError,
+        };
       // Bahasa PENERIMA WD (player.language, disimpan dari request
       // terakhirnya) — dipakai notifikasi approve + pay, bukan
       // bahasa admin yang memproses WD ini.
       const targetLang = normalizeLang(target.language);
       const T = serverStrings(targetLang);
 
-      if (args.action === "approve") {
-        if (wd.status !== "pending")
-          return { ok: false, error: S.errWdApproveNotPending, status: wd.status };
-        await db
-          .update(schema.wdRequests)
-          .set({ status: "approved", adminNote: args.adminNote ?? wd.adminNote })
-          .where(eq(schema.wdRequests.id, wd.id));
-        await logActivity(db, wd.playerId, "wd_approve", S.logWdApprove(wd.id, wd.amountUsdt), null);
-        // Notifikasi Telegram ke pemain (best-effort — gagal kirim
-        // tidak menggagalkan approve).
-        await notifyPlayer(
-          target.telegramId,
-          T.wdNotifyApproved(wd.amountUsdt),
-          "HTML",
-        );
-        return { ok: true, error: null, status: "approved" as const };
-      }
-
-      if (args.action === "pay") {
-        if (wd.status !== "approved")
-          return { ok: false, error: S.errWdPayNotApproved, status: wd.status };
+      // Menandai WD dibayar (dipakai jalur manual DAN otomatis):
+      // status paid + hash tersimpan + total WD pemain naik + log +
+      // notifikasi berisi hash bila ada.
+      const markPaid = async (txHash: string | undefined, auto: boolean) => {
         await db
           .update(schema.wdRequests)
           .set({
             status: "paid",
             adminNote: args.adminNote ?? wd.adminNote,
-            txRef: args.txRef ?? wd.txRef,
+            txRef: txHash ?? wd.txRef,
+            payoutStatus: auto ? "sent" : wd.payoutStatus,
             processedAt: new Date(),
           })
           .where(eq(schema.wdRequests.id, wd.id));
@@ -6585,21 +6598,261 @@ export const gameActions = {
           .update(schema.player)
           .set({ totalWdPaidUsdt: target.totalWdPaidUsdt + wd.amountUsdt })
           .where(eq(schema.player.id, target.id));
-        await logActivity(db, wd.playerId, "wd_paid", S.logWdPaid(wd.id, wd.amountUsdt), null);
+        await logActivity(
+          db,
+          wd.playerId,
+          "wd_paid",
+          auto
+            ? S.logWdPaidAuto(wd.id, wd.amountUsdt)
+            : S.logWdPaid(wd.id, wd.amountUsdt),
+          null,
+        );
         // Notifikasi Telegram ke pemain (best-effort — gagal kirim
         // tidak menggagalkan penandaan dibayar). Bahasa = bahasa
         // PENERIMA, seperti di approve.
         await notifyPlayer(
           target.telegramId,
-          T.wdNotifyPaid(wd.amountUsdt),
+          T.wdNotifyPaid(wd.amountUsdt, txHash),
           "HTML",
         );
-        return { ok: true, error: null, status: "paid" as const };
+      };
+      // Satu percobaan kirim otomatis: kirim + verifikasi on-chain.
+      // Sukses → WD paid. Gagal kirim → tetap 'approved' +
+      // payout_status 'failed' (bisa kirim ulang, TIDAK double-kirim).
+      // Terkirim tapi belum terverifikasi → tetap 'approved' +
+      // payout_status 'sending' + txRef = msg hash (verifikasi-ulang
+      // saja, JANGAN kirim ulang buta).
+      const attemptAutoPayout = async () => {
+        try {
+          const { txHash } = await executePayout(
+            wd.walletAddress,
+            wd.amountUsdt,
+          );
+          await markPaid(txHash, true);
+          return {
+            ok: true as const,
+            error: null,
+            status: "paid" as const,
+            payoutStatus: "sent" as const,
+            payoutError: null,
+          };
+        } catch (e) {
+          if (e instanceof PayoutNotVerifiedError) {
+            await db
+              .update(schema.wdRequests)
+              .set({
+                payoutStatus: "sending",
+                txRef: e.msgHash,
+                payoutError: S.errPayoutNotVerified,
+              })
+              .where(eq(schema.wdRequests.id, wd.id));
+            return {
+              ok: true as const,
+              error: null,
+              status: "approved" as const,
+              payoutStatus: "sending" as const,
+              payoutError: S.errPayoutNotVerified,
+            };
+          }
+          const msg = shortPayoutError(e);
+          await db
+            .update(schema.wdRequests)
+            .set({ payoutStatus: "failed", payoutError: msg })
+            .where(eq(schema.wdRequests.id, wd.id));
+          return {
+            ok: true as const,
+            error: null,
+            status: "approved" as const,
+            payoutStatus: "failed" as const,
+            payoutError: msg,
+          };
+        }
+      };
+
+      if (args.action === "approve") {
+        if (wd.status !== "pending")
+          return {
+            ok: false,
+            error: S.errWdApproveNotPending,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        // Alur MANUAL (env seed tidak ada) — persis seperti hari ini:
+        // setujui saja, admin kirim USDT sendiri lalu Tandai dibayar.
+        if (!isAutoPayoutEnabled()) {
+          await db
+            .update(schema.wdRequests)
+            .set({ status: "approved", adminNote: args.adminNote ?? wd.adminNote })
+            .where(eq(schema.wdRequests.id, wd.id));
+          await logActivity(db, wd.playerId, "wd_approve", S.logWdApprove(wd.id, wd.amountUsdt), null);
+          // Notifikasi Telegram ke pemain (best-effort — gagal kirim
+          // tidak menggagalkan approve).
+          await notifyPlayer(
+            target.telegramId,
+            T.wdNotifyApproved(wd.amountUsdt),
+            "HTML",
+          );
+          return {
+            ok: true,
+            error: null,
+            status: "approved" as const,
+            payoutStatus: "idle" as const,
+            payoutError: null,
+          };
+        }
+        // AUTO: klaim atomik pending→approved + 'sending' SEBELUM
+        // mengirim — approve kedua yang balapan tidak mendapat baris
+        // dan tidak mengirim dua kali.
+        const claimed = await db
+          .update(schema.wdRequests)
+          .set({
+            status: "approved",
+            payoutStatus: "sending",
+            adminNote: args.adminNote ?? wd.adminNote,
+          })
+          .where(
+            and(
+              eq(schema.wdRequests.id, wd.id),
+              eq(schema.wdRequests.status, "pending"),
+            ),
+          )
+          .returning();
+        if (claimed.length === 0)
+          return {
+            ok: false,
+            error: S.errWdApproveNotPending,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        await logActivity(db, wd.playerId, "wd_approve", S.logWdApprove(wd.id, wd.amountUsdt), null);
+        await notifyPlayer(
+          target.telegramId,
+          T.wdNotifyApproved(wd.amountUsdt),
+          "HTML",
+        );
+        return await attemptAutoPayout();
+      }
+
+      if (args.action === "pay") {
+        if (wd.status !== "approved")
+          return {
+            ok: false,
+            error: S.errWdPayNotApproved,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        // Fallback manual (tetap ada): admin sudah kirim USDT sendiri
+        // dan menempel hash-nya — hash ikut ke notifikasi pemain.
+        await markPaid(args.txRef ?? wd.txRef ?? undefined, false);
+        return {
+          ok: true,
+          error: null,
+          status: "paid" as const,
+          payoutStatus: wd.payoutStatus,
+          payoutError: wd.payoutError,
+        };
+      }
+
+      if (args.action === "retryPayout") {
+        if (wd.status !== "approved")
+          return {
+            ok: false,
+            error: S.errWdPayNotApproved,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        if (wd.payoutStatus === "sent")
+          return {
+            ok: false,
+            error: S.errWdAlreadyDone,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        // Sudah terkirim, tinggal verifikasi-ulang (TANPA kirim lagi).
+        if (wd.payoutStatus === "sending" && wd.txRef) {
+          try {
+            const v = await getPayoutTransport().verifyUsdt(
+              wd.txRef,
+              wd.walletAddress,
+              wd.amountUsdt,
+            );
+            if (v.ok) {
+              await markPaid(v.txHash ?? wd.txRef, true);
+              return {
+                ok: true,
+                error: null,
+                status: "paid" as const,
+                payoutStatus: "sent" as const,
+                payoutError: null,
+              };
+            }
+          } catch (e) {
+            return {
+              ok: true,
+              error: null,
+              status: "approved" as const,
+              payoutStatus: "sending" as const,
+              payoutError: shortPayoutError(e),
+            };
+          }
+          return {
+            ok: true,
+            error: null,
+            status: "approved" as const,
+            payoutStatus: "sending" as const,
+            payoutError: S.errPayoutNotVerified,
+          };
+        }
+        if (wd.payoutStatus === "sending") {
+          // Klaim tanpa hash: tidak jelas apakah uang sudah jalan —
+          // JANGAN kirim ulang buta. Admin periksa dompet payout,
+          // lalu tandai dibayar manual dengan hash-nya bila sudah
+          // terkirim.
+          return {
+            ok: false,
+            error: S.errPayoutUncertain,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        }
+        // idle / failed → klaim atomik lalu kirim (seperti approve).
+        const claimed = await db
+          .update(schema.wdRequests)
+          .set({ payoutStatus: "sending", payoutError: null })
+          .where(
+            and(
+              eq(schema.wdRequests.id, wd.id),
+              eq(schema.wdRequests.status, "approved"),
+              inArray(schema.wdRequests.payoutStatus, ["idle", "failed"]),
+            ),
+          )
+          .returning();
+        if (claimed.length === 0)
+          return {
+            ok: false,
+            error: S.errPayoutInProgress,
+            status: wd.status,
+            payoutStatus: wd.payoutStatus,
+            payoutError: wd.payoutError,
+          };
+        return await attemptAutoPayout();
       }
 
       // reject
       if (wd.status !== "pending" && wd.status !== "approved")
-        return { ok: false, error: S.errWdAlreadyDone, status: wd.status };
+        return {
+          ok: false,
+          error: S.errWdAlreadyDone,
+          status: wd.status,
+          payoutStatus: wd.payoutStatus,
+          payoutError: wd.payoutError,
+        };
       await db
         .update(schema.wdRequests)
         .set({
@@ -6613,7 +6866,13 @@ export const gameActions = {
         .set({ ktBalance: roundKt(target.ktBalance + wd.amountKt) })
         .where(eq(schema.player.id, target.id));
       await logActivity(db, wd.playerId, "wd_reject", S.logWdReject(wd.id, wd.amountKt), wd.amountKt);
-      return { ok: true, error: null, status: "rejected" as const };
+      return {
+        ok: true,
+        error: null,
+        status: "rejected" as const,
+        payoutStatus: wd.payoutStatus,
+        payoutError: wd.payoutError,
+      };
     },
   }),
 
