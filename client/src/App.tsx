@@ -1260,8 +1260,12 @@ export function App() {
 
       <main className="mx-auto max-w-3xl px-3 pb-28">
         <div className="-mt-1 space-y-3">
-          {/* Panel saldo — panel neon (redesain 2026-11-24) */}
-          <section className="panel-neon p-3">
+          {/* Kartu hero gabungan (2026-12-01): Saldo + Premium + Posisi Misi +
+              Daya dalam SATU kartu luar supaya halaman depan lebih pendek.
+              Semua info & label tetap sama, hanya susunannya yang digabung —
+              zona misi di bawah garis pemisah, tetap dengan latar cincin. */}
+          <section className="panel-neon overflow-hidden">
+            <div className="p-3 pb-2">
             <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-cyan-300">{t("balTitle")}</p>
             <div className="mt-1 flex items-center gap-3">
               <img src={ktLogoImg} alt={t("ktLogoAlt")} className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-lg shadow-amber-500/20 ring-2 ring-amber-400/50" />
@@ -1273,11 +1277,11 @@ export function App() {
             ) : (
               <button type="button" onClick={() => { setPrevTab(tab); setTab("premium"); }} className="btn-press mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-xs font-bold text-amber-200"><CrownIcon size={13} /> {t("activatePremium")}</button>
             )}
-          </section>
-          {/* Panel Posisi Misi — latar cincin (redesain 2026-11-24) */}
-          <section className="panel-neon relative overflow-hidden p-3">
-            <img src={sectorRingsImg} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-80" />
-            <div className="absolute inset-0 bg-[#050810]/50" />
+            </div>
+            {/* Zona Posisi Misi — latar cincin (redesain 2026-11-24) */}
+            <div className="relative overflow-hidden border-t border-white/10 px-3 py-2.5">
+              <img src={sectorRingsImg} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-80" />
+              <div className="absolute inset-0 bg-[#050810]/50" />
             <div className="relative flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-cyan-300">{t("missionPos")}</p>
@@ -1297,6 +1301,7 @@ export function App() {
                 <p className="text-sm font-bold leading-tight text-amber-300">{t("regenValue", { dur: fmtDur(p.regenSeconds) })}</p>
                 {p.energy < p.maxEnergy && (<p className="text-[11px] text-slate-200">{t("fullIn", { dur: fmtDur(p.regenSeconds * (p.maxEnergy - p.energy)) })}</p>)}
               </div>
+            </div>
             </div>
           </section>
           <div className="mt-2">
