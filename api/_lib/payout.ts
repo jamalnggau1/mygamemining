@@ -22,14 +22,57 @@
 //   hash dari pengirim hanya dipakai sebagai petunjuk, bukan bukti.
 
 import { Address, beginCell, toNano, type Cell } from "@ton/core";
-import { mnemonicToWalletKey, mnemonicValidate, type KeyPair } from "@ton/crypto";
-import {
-  internal,
-  JettonMaster,
-  TonClient,
-  WalletContractV4,
-} from "@ton/ton";
 import { toRawAddress } from "./ton";
+
+/** Library TON (@ton/ton + @ton/crypto) dimuat MALAS (dynamic import),
+ *  bukan static import — pelajaran 2026-12-01: static import di file
+ *  ini membuat fungsi /api/game di Vercel crash saat cold start
+ *  (FUNCTION_INVOCATION_FAILED di SEMUA request, bahkan GET — game mati
+ *  total; crash ter-reproduksi di preview deployment). Dengan dynamic
+ *  import, modul game tetap termuat walau library TON bermasalah di
+ *  environment itu; kegagalan baru muncul saat approve/retry
+ *  benar-benar mengirim, ditangkap sebagai error biasa, dan WD tetap
+ *  bisa dibayar manual. @ton/core tetap static import: sudah terbukti
+ *  jalan di Vercel berbulan-bulan lewat api/_lib/ton.ts. */
+type TonLibs = {
+  TonClient: typeof import("@ton/ton").TonClient;
+  WalletContractV4: typeof import("@ton/ton").WalletContractV4;
+  internal: typeof import("@ton/ton").internal;
+  JettonMaster: typeof import("@ton/ton").JettonMaster;
+  mnemonicValidate: typeof import("@ton/crypto").mnemonicValidate;
+  mnemonicToWalletKey: typeof import("@ton/crypto").mnemonicToWalletKey;
+};
+let tonLibs: Promise<TonLibs> | null = null;
+async function loadTonLibs(): Promise<TonLibs> {
+  if (!tonLibs) {
+    tonLibs = (async (): Promise<TonLibs> => {
+      try {
+        const ton = await import("@ton/ton");
+        const crypto = await import("@ton/crypto");
+        return {
+          TonClient: ton.TonClient,
+          WalletContractV4: ton.WalletContractV4,
+          internal: ton.internal,
+          JettonMaster: ton.JettonMaster,
+          mnemonicValidate: crypto.mnemonicValidate,
+          mnemonicToWalletKey: crypto.mnemonicToWalletKey,
+        };
+      } catch {
+        throw new Error("Library TON tidak bisa dimuat di server");
+      }
+    })();
+    // Bila gagal, jangan cache kegagalan — percobaan berikut boleh coba lagi.
+    tonLibs.catch(() => {
+      tonLibs = null;
+    });
+  }
+  return tonLibs;
+}
+
+/** Bentuk KeyPair dari @ton/crypto (publicKey/secretKey Buffer) —
+ *  ditulis struktural supaya file ini tidak perlu import type dari
+ *  @ton/crypto sama sekali. */
+type PayoutKeyPair = { publicKey: Buffer; secretKey: Buffer };
 
 /** Master contract USDT (Jetton) di TON mainnet — alamat PUBLIK. */
 export const USDT_JETTON_MASTER = Address.parse(
@@ -100,35 +143,39 @@ export function isAutoPayoutEnabled(): boolean {
  *  ke log/error — pesan error hanya menyebut seed "tidak valid". */
 export async function loadPayoutWallet(): Promise<{
   address: Address;
-  keyPair: KeyPair;
+  keyPair: PayoutKeyPair;
 }> {
   const mnemonic = process.env.PAYOUT_WALLET_MNEMONIC?.trim();
   if (!mnemonic) throw new Error("PAYOUT_WALLET_MNEMONIC belum di-set");
   const words = mnemonic.split(/\s+/);
+  const libs = await loadTonLibs();
   // Validasi eksplisit: mnemonicToWalletKey TIDAK memeriksa checksum —
   // tanpa ini, seed yang salah ketik akan diam-diam menurunkan dompet
   // lain (uang bisa terkirim dari alamat yang salah).
   let valid = false;
   try {
-    valid = await mnemonicValidate(words);
+    valid = await libs.mnemonicValidate(words);
   } catch {
     valid = false;
   }
   if (!valid) throw new Error("Seed dompet payout tidak valid");
-  let keyPair: KeyPair;
+  let keyPair: PayoutKeyPair;
   try {
-    keyPair = await mnemonicToWalletKey(words);
+    keyPair = await libs.mnemonicToWalletKey(words);
   } catch {
     throw new Error("Seed dompet payout tidak valid");
   }
-  const contract = WalletContractV4.create({
+  const contract = libs.WalletContractV4.create({
     publicKey: keyPair.publicKey,
     workchain: 0,
   });
   return { address: contract.address, keyPair };
 }
 
-function getTonClient(): TonClient {
+async function getTonClient(): Promise<
+  InstanceType<TonLibs["TonClient"]>
+> {
+  const { TonClient } = await loadTonLibs();
   return new TonClient({
     endpoint:
       process.env.PAYOUT_TON_ENDPOINT?.trim() ||
@@ -170,7 +217,8 @@ async function sendUsdtReal(
   } catch {
     throw new Error("Alamat dompet pemain tidak valid");
   }
-  const client = getTonClient();
+  const client = await getTonClient();
+  const { WalletContractV4, JettonMaster, internal } = await loadTonLibs();
   const wallet = client.open(
     WalletContractV4.create({ publicKey: keyPair.publicKey, workchain: 0 }),
   );
