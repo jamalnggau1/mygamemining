@@ -6710,7 +6710,19 @@ export const gameActions = {
       // Terkirim tapi belum terverifikasi → tetap 'approved' +
       // payout_status 'sending' + txRef = msg hash (verifikasi-ulang
       // saja, JANGAN kirim ulang buta).
-      const attemptAutoPayout = async () => {
+      // Anotasi return eksplisit: tanpa ini, `error: null` dan
+      // `payoutError: null` di bawah tidak punya tipe saat
+      // strictNullChecks mati — tsc Vercel (yang tidak memakai
+      // tsconfig proyek) melaporkan TS7018 di dua baris ini,
+      // sementara `tsc -p api/tsconfig.json` (strict) lolos.
+      // Anotasi ini hanya tipe, tidak mengubah perilaku runtime.
+      const attemptAutoPayout = async (): Promise<{
+        ok: true;
+        error: null;
+        status: "paid" | "approved";
+        payoutStatus: "sent" | "sending" | "failed";
+        payoutError: string | null;
+      }> => {
         try {
           const { txHash } = await executePayout(
             wd.walletAddress,
