@@ -399,8 +399,8 @@ export interface ServerStrings {
   // Hit = ronde menang tapi penjaga masih hidup (berdarah, belum mati).
   // Pemenang juga berdarah (2026-12-01): winnerDead = 10% pasukan pemenang.
   logDungeonGuardianWin: (atk: number, def: number, damage: number, winnerDead: number) => string;
-  logDungeonGuardianHit: (damage: number, hp: number, atk: number, def: number, winnerDead: number) => string;
-  logDungeonGuardianLose: (dead: number, atk: number, def: number, damage: number, hp: number) => string;
+  logDungeonGuardianHit: (damage: number, hp: number, maxHp: number, atk: number, def: number, winnerDead: number) => string;
+  logDungeonGuardianLose: (dead: number, atk: number, def: number, damage: number, hp: number, maxHp: number) => string;
   dungeonNotifyPrizeFirst: (amount: number) => string;
   dungeonNotifyPrizeKills: (rank: number, kills: number, amount: number) => string;
   dungeonNotifyDisplaced: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
@@ -689,10 +689,10 @@ const id: ServerStrings = {
     `${attackerName} merebut Gua Kegelapan darimu (serang ${atk} vs bertahan ${def}).${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} penyerang juga gugur.` : ""} Pasukanmu yang tersisa pulang ke camp.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
     `Kamu mengalahkan Penjaga Gua (serang ${atk} vs bertahan ${def}, damage ${damage}) dan menempati Gua Kegelapan! ${winnerDead} × Drone Serbu gugur.`,
-  logDungeonGuardianHit: (damage, hp, atk, def, winnerDead) =>
-    `Kamu melukai Penjaga Gua (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/150. ${winnerDead} × Drone Serbu gugur.`,
-  logDungeonGuardianLose: (dead, atk, def, damage, hp) =>
-    `Penjaga Gua menghalau seranganmu (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/150. ${dead} × Drone Serbu gugur.`,
+  logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
+    `Kamu melukai Penjaga Gua (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/${maxHp}. ${winnerDead} × Drone Serbu gugur.`,
+  logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
+    `Penjaga Gua menghalau seranganmu (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/${maxHp}. ${dead} × Drone Serbu gugur.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>Kamu juara 1 Gua Kegelapan!</b>\nKamu menempati sampai penutupan.\n💰 Hadiah <b>${fmtNum(amount, "id")} KT</b> masuk ke saldomu.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>
@@ -987,10 +987,10 @@ const en: ServerStrings = {
     `${attackerName} took the Dark Cave from you (attack ${atk} vs defense ${def}).${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""}${winnerDead > 0 ? ` ${winnerDead} × attacker's ${winnerDeadName} also fell.` : ""} Your remaining troops returned to camp.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
     `You defeated the Guardian of the Cave (attack ${atk} vs defense ${def}, damage ${damage}) and now hold the Dark Cave! ${winnerDead} × Attack Drones fell.`,
-  logDungeonGuardianHit: (damage, hp, atk, def, winnerDead) =>
-    `You wounded the Guardian of the Cave (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/150. ${winnerDead} × Attack Drones fell.`,
-  logDungeonGuardianLose: (dead, atk, def, damage, hp) =>
-    `The Guardian of the Cave repelled your attack (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/150. ${dead} × Attack Drones fell.`,
+  logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
+    `You wounded the Guardian of the Cave (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/${maxHp}. ${winnerDead} × Attack Drones fell.`,
+  logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
+    `The Guardian of the Cave repelled your attack (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/${maxHp}. ${dead} × Attack Drones fell.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>You are 1st in the Dark Cave!</b>\nYou held it until closing.\n💰 <b>${fmtNum(amount, "en")} KT</b> prize added to your balance.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>
@@ -1286,10 +1286,10 @@ const ru: ServerStrings = {
     `${attackerName} отнял у тебя Тёмную пещеру (атака ${atk} против защиты ${def}).${dead > 0 ? ` ${dead} × ${deadName} погибли.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} нападающего тоже погибли.` : ""} Твои оставшиеся войска вернулись в лагерь.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
     `Ты победил Стража пещеры (атака ${atk} против защиты ${def}, урон ${damage}) и теперь занимаешь Тёмную пещеру! Погибло атакующих дронов: ${winnerDead}.`,
-  logDungeonGuardianHit: (damage, hp, atk, def, winnerDead) =>
-    `Ты ранил Стража пещеры (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/150. Погибло атакующих дронов: ${winnerDead}.`,
-  logDungeonGuardianLose: (dead, atk, def, damage, hp) =>
-    `Страж пещеры отбил твою атаку (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/150. Погибло атакующих дронов: ${dead}.`,
+  logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
+    `Ты ранил Стража пещеры (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${winnerDead}.`,
+  logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
+    `Страж пещеры отбил твою атаку (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${dead}.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>Ты на 1-м месте в Тёмной пещере!</b>\nТы удерживал её до закрытия.\n💰 Приз <b>${fmtNum(amount, "ru")} KT</b> на твоём балансе.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>

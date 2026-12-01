@@ -416,8 +416,9 @@ export const dungeonDeployment = pgTable(
 // kembali: sekali kalah, dungeon kosong tanpa penjaga sampai minggu
 // baru. Baris DIHAPUS saat settlement minggu itu (minggu baru mulai
 // dengan penjaga hidup lagi). guardian_hp (migrasi 0017): HP
-// penjaga minggu itu, 150 penuh — tiap serangan mengurangi HP
-// sebesar kekuatan Serbu penyerang; HP 0 = penjaga mati.
+// penjaga minggu itu, 100 penuh (dasar baru 2026-12-01: Lv 3,
+// HP 100, power 40) — tiap serangan mengurangi HP sebesar kekuatan
+// Serbu penyerang; HP 0 = penjaga mati.
 export const dungeonWeek = pgTable("dungeon_week", {
   weekStart: timestamp("week_start", {
     withTimezone: true,
@@ -426,7 +427,21 @@ export const dungeonWeek = pgTable("dungeon_week", {
     .primaryKey()
     .notNull(),
   guardianDefeated: boolean("guardian_defeated").notNull().default(false),
-  guardianHp: integer("guardian_hp").notNull().default(150),
+  guardianHp: integer("guardian_hp").notNull().default(100),
+});
+
+// Statistik evolusi Penjaga Gua (2026-12-01, migrasi 0018): SATU
+// baris persisten (id=1) yang BERTAHAN antar-minggu — settlement
+// malas menghapus dungeon_week, tapi tabel ini TIDAK dihapus.
+// Bila penjaga dikalahkan dalam satu minggu, settlement menaikkan:
+// level +1, max_hp +25, power +5, TANPA BATAS. Bila tidak
+// dikalahkan, statistik tetap. Kode fail-closed ke statistik dasar
+// (3/100/40) bila tabel/baris belum ada.
+export const dungeonGuardianState = pgTable("dungeon_guardian_state", {
+  id: integer("id").primaryKey().notNull(),
+  level: integer("level").notNull().default(3),
+  maxHp: integer("max_hp").notNull().default(100),
+  power: integer("power").notNull().default(40),
 });
 
 // Referral (2026-11-20): satu baris per pemain yang diundang —

@@ -1877,26 +1877,49 @@ export const DUNGEON_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const DUNGEON_PRIZE_FIRST_KT = 500;
 /** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
 export const DUNGEON_KILL_KT = 1;
-/** Kekuatan dasar Penjaga Gua (monster NPC, hanya bertahan — tidak
- *  pernah menyerang). Power SAAT INI = ceil(50 × HP/150): HP penuh
- *  → 50, HP 100 → 34, HP 50 → 17, HP 1 → 1. */
-export const DUNGEON_GUARDIAN_POWER = 50;
-/** Level tampil Penjaga Gua: Lv 200 (bos). Untuk rumus korban:
- *  yang kalah lawan penjaga kehilangan SEMUA Serbu penyerang
- *  (10% + 10% × 200 melebihi 100%, cap jumlah yang ada). */
-export const DUNGEON_GUARDIAN_LEVEL = 200;
-/** HP penuh Penjaga Gua tiap minggu (migrasi 0017). Tiap Serang
- *  Penjaga memberi damage = kekuatan Serbu penyerang — menang atau
- *  kalah, penjaga tetap berdarah. HP 0 → penjaga mati. */
-export const DUNGEON_GUARDIAN_MAX_HP = 150;
+/** Statistik DASAR Penjaga Gua (monster NPC, hanya bertahan —
+ *  tidak pernah menyerang). Power SAAT INI =
+ *  ceil(power × HP/maxHp): HP penuh → power, HP 50 → setengah,
+ *  HP 1 → 1. Statistik dasar (2026-12-01, revert dari Lv 200 /
+ *  HP 150 / power 50): level 3, HP maks 100, power 40. */
+export const DUNGEON_GUARDIAN_POWER = 40;
+/** Level dasar Penjaga Gua: Lv 3. Untuk rumus korban: yang kalah
+ *  lawan penjaga kehilangan 10% + 10% × level (Lv 3 → 40%). */
+export const DUNGEON_GUARDIAN_LEVEL = 3;
+/** HP penuh dasar Penjaga Gua (migrasi 0017). Tiap Serang Penjaga
+ *  memberi damage = kekuatan Serbu penyerang — menang atau kalah,
+ *  penjaga tetap berdarah. HP 0 → penjaga mati. */
+export const DUNGEON_GUARDIAN_MAX_HP = 100;
+
+/** Statistik Penjaga Gua minggu ini (dasar atau berevolusi). */
+export type DungeonGuardianStats = {
+  level: number;
+  maxHp: number;
+  power: number;
+};
+/** Statistik dasar (dipakai bila tabel evolusi belum ada —
+ *  fail-closed, migrasi 0018). */
+export const DUNGEON_GUARDIAN_BASE_STATS: DungeonGuardianStats = {
+  level: DUNGEON_GUARDIAN_LEVEL,
+  maxHp: DUNGEON_GUARDIAN_MAX_HP,
+  power: DUNGEON_GUARDIAN_POWER,
+};
+/** Kenaikan evolusi per minggu yang dikalahkan (2026-12-01):
+ *  level +1, HP maks +25, power +5 — TANPA BATAS. */
+export const DUNGEON_GUARDIAN_EVOLVE_LEVEL = 1;
+export const DUNGEON_GUARDIAN_EVOLVE_MAX_HP = 25;
+export const DUNGEON_GUARDIAN_EVOLVE_POWER = 5;
 
 /** Kekuatan Penjaga Gua pada HP tertentu — makin sekarat makin
  *  lemah. HP 0 → 0 (sudah mati). */
-export function dungeonGuardianPower(hp: number): number {
+export function dungeonGuardianPower(
+  hp: number,
+  stats: DungeonGuardianStats = DUNGEON_GUARDIAN_BASE_STATS,
+): number {
   if (hp <= 0) return 0;
   return Math.max(
     1,
-    Math.ceil((DUNGEON_GUARDIAN_POWER * hp) / DUNGEON_GUARDIAN_MAX_HP),
+    Math.ceil((stats.power * hp) / stats.maxHp),
   );
 }
 /** WITA = UTC+8 tetap, tanpa DST. */
@@ -1990,28 +2013,93 @@ async function loadDungeonDeployments(
   }
 }
 
-/** State Penjaga Gua minggu ini. Baris tidak ada = penjaga hidup
- *  HP penuh. Migrasi 0016/0017 belum jalan → penjaga dianggap
- *  hidup HP penuh (fail-closed). Penjaga yang sudah kalah
- *  dilaporkan HP 0. */
+/** Statistik evolusi Penjaga Gua (migrasi 0018): satu baris
+ *  persisten yang bertahan antar-minggu. Tabel/baris belum ada →
+ *  statistik dasar (fail-closed). */
+export async function loadDungeonGuardianStats(
+  db: Db,
+): Promise<DungeonGuardianStats> {
+  try {
+    const rows = await db
+      .select()
+      .from(schema.dungeonGuardianState)
+      .where(eq(schema.dungeonGuardianState.id, 1));
+    const row = rows[0];
+    if (!row) return { ...DUNGEON_GUARDIAN_BASE_STATS };
+    return { level: row.level, maxHp: row.maxHp, power: row.power };
+  } catch {
+    return { ...DUNGEON_GUARDIAN_BASE_STATS };
+  }
+}
+
+/** Menaikkan statistik evolusi Penjaga Gua SATU tingkat (level +1,
+ *  HP maks +25, power +5, tanpa batas) — dipanggil settlement
+ *  minggu yang penjaganya DIKALAHKAN, hanya bila klaim deployment
+ *  minggu itu berhasil (tepat sekali per minggu; lihat
+ *  settleDungeonWeek). Upsert atomik: bila baris belum ada, dibuat
+ *  dari dasar + 1 tingkat. Gagal diam-diam bila migrasi 0018
+ *  belum jalan. */
+async function evolveDungeonGuardian(db: Db): Promise<void> {
+  try {
+    await db
+      .insert(schema.dungeonGuardianState)
+      .values({
+        id: 1,
+        level:
+          DUNGEON_GUARDIAN_BASE_STATS.level +
+          DUNGEON_GUARDIAN_EVOLVE_LEVEL,
+        maxHp:
+          DUNGEON_GUARDIAN_BASE_STATS.maxHp +
+          DUNGEON_GUARDIAN_EVOLVE_MAX_HP,
+        power:
+          DUNGEON_GUARDIAN_BASE_STATS.power +
+          DUNGEON_GUARDIAN_EVOLVE_POWER,
+      })
+      .onConflictDoUpdate({
+        target: [schema.dungeonGuardianState.id],
+        set: {
+          level: sql`${schema.dungeonGuardianState.level} + ${DUNGEON_GUARDIAN_EVOLVE_LEVEL}`,
+          maxHp: sql`${schema.dungeonGuardianState.maxHp} + ${DUNGEON_GUARDIAN_EVOLVE_MAX_HP}`,
+          power: sql`${schema.dungeonGuardianState.power} + ${DUNGEON_GUARDIAN_EVOLVE_POWER}`,
+        },
+      });
+  } catch {
+    // migrasi 0018 belum jalan
+  }
+}
+
+/** State Penjaga Gua minggu ini (dengan statistik evolusi saat
+ *  ini). Baris tidak ada = penjaga hidup HP penuh. Migrasi
+ *  0016/0017 belum jalan → penjaga dianggap hidup HP penuh
+ *  (fail-closed). Penjaga yang sudah kalah dilaporkan HP 0. */
 async function loadDungeonGuardian(
   db: Db,
   weekStart: Date,
-): Promise<{ defeated: boolean; hp: number }> {
+): Promise<{
+  defeated: boolean;
+  hp: number;
+  level: number;
+  maxHp: number;
+  power: number;
+}> {
+  const stats = await loadDungeonGuardianStats(db);
   try {
     const rows = await db
       .select()
       .from(schema.dungeonWeek)
       .where(eq(schema.dungeonWeek.weekStart, weekStart));
     const row = rows[0];
-    if (!row) return { defeated: false, hp: DUNGEON_GUARDIAN_MAX_HP };
-    if (row.guardianDefeated) return { defeated: true, hp: 0 };
+    if (!row)
+      return { defeated: false, hp: stats.maxHp, ...stats };
+    if (row.guardianDefeated)
+      return { defeated: true, hp: 0, ...stats };
     return {
       defeated: false,
-      hp: row.guardianHp ?? DUNGEON_GUARDIAN_MAX_HP,
+      hp: row.guardianHp ?? stats.maxHp,
+      ...stats,
     };
   } catch {
-    return { defeated: false, hp: DUNGEON_GUARDIAN_MAX_HP };
+    return { defeated: false, hp: stats.maxHp, ...stats };
   }
 }
 
@@ -2108,6 +2196,18 @@ async function saveDungeonDeployment(
  *  tidak mendapat baris dan tidak membayar ganda (pola yang sama
  *  dengan claim pending→rewarded di payReferralRewardIfPending). */
 async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
+  // Apakah penjaga minggu ini dikalahkan — dibaca SEBELUM baris
+  // minggu ini dihapus (evolusi butuh info ini).
+  let guardianDefeated = false;
+  try {
+    const rows = await db
+      .select()
+      .from(schema.dungeonWeek)
+      .where(eq(schema.dungeonWeek.weekStart, weekStart));
+    guardianDefeated = rows[0]?.guardianDefeated ?? false;
+  } catch {
+    // migrasi 0016 belum jalan
+  }
   // Minggu baru mulai dengan penjaga hidup lagi — hapus baris minggu
   // ini (juga bila minggu itu tidak ada deployment sama sekali).
   try {
@@ -2135,6 +2235,12 @@ async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
     return; // migrasi 0015 belum jalan
   }
   if (deps.length === 0) return; // sudah diselesaikan (balapan)
+  // Evolusi Penjaga Gua (2026-12-01): bila penjaga minggu ini
+  // DIKALAHKAN, penjaga minggu depan naik (level +1, HP maks +25,
+  // power +5, tanpa batas). Hanya panggilan yang MEMENANGKAN klaim
+  // deployment di atas yang sampai ke sini — settlement berulang
+  // tidak menaikkan dua kali. Bila tidak dikalahkan, tetap sama.
+  if (guardianDefeated) await evolveDungeonGuardian(db);
   const holder = deps.find((d) => d.isHolder) ?? null;
   // Juara 1 = penempati saat penutupan: +500 KT.
   if (holder) {
@@ -3710,8 +3816,8 @@ export const gameActions = {
         guardian: {
           alive: !dungeonGuardian.defeated,
           hp: dungeonGuardian.hp,
-          maxHp: DUNGEON_GUARDIAN_MAX_HP,
-          level: DUNGEON_GUARDIAN_LEVEL,
+          maxHp: dungeonGuardian.maxHp,
+          level: dungeonGuardian.level,
         },
         leaderboard: [...dungeonDeps]
           .sort((a, b) => b.kills - a.kills || a.playerId - b.playerId)
@@ -5120,7 +5226,7 @@ export const gameActions = {
 
   dungeonDeploy: defineGameAction({
     description:
-      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. While the Guardian of the Cave still lives, deploying does NOT occupy the cave — the deployed Attack Drones must defeat the Guardian (Lv 200, HP 150) via dungeonChallenge first. Once the Guardian is defeated for the week, deploying into an empty cave occupies it at once. Reinforcing while already holding keeps the hold.",
+      "Sends troops from the camp into the weekly dungeon (Gua Kegelapan) — N Attack Drones and/or M Defense Drones. Deployed troops leave the camp (they no longer defend the home base) and stay locked in the dungeon until the window closes, they are displaced, or withdrawn. While the Guardian of the Cave still lives, deploying does NOT occupy the cave — the deployed Attack Drones must defeat the Guardian (base Lv 3, HP 100, power 40; it evolves +1 level, +25 max HP, +5 power each week it is defeated, with no cap) via dungeonChallenge first. Once the Guardian is defeated for the week, deploying into an empty cave occupies it at once. Reinforcing while already holding keeps the hold.",
     request: z.object({
       attack: z.number().int().min(0).max(TROOP_MAX_COUNT),
       defense: z.number().int().min(0).max(TROOP_MAX_COUNT),
@@ -5208,7 +5314,7 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (Lv 200, HP 150, defense only) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(50 × HP/150), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) also costs the winner 10% of their Attack Drones (min 1) — both sides bleed; losing a round costs ALL attacking Attack Drones. HP 0 kills the Guardian and the challenger occupies the cave for the week (even with 0 Attack Drones left — the next challenger with any Attack power takes it at once). Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count only (the winner's own 10% casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (base Lv 3, HP 100, power 40, defense only — the Guardian EVOLVES: each week it is defeated, next week's Guardian is level +1, max HP +25, power +5, with no cap) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(power × HP/maxHp), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) also costs the winner 10% of their Attack Drones (min 1) — both sides bleed; losing a round costs 10% + 10% × Guardian level of the attacking Attack Drones (Lv 3 → 40%), the survivors return to camp. HP 0 kills the Guardian and the challenger occupies the cave for the week (even with 0 Attack Drones left — the next challenger with any Attack power takes it at once). Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count only (the winner's own 10% casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5249,36 +5355,42 @@ export const gameActions = {
       if (!mine || mine.attack <= 0) return fail(S.errDungeonNoAttack);
       const holder = deps.find((d) => d.isHolder) ?? null;
       if (!holder) {
-        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC
-        // Lv 200, HP 150, hanya bertahan). Tiap serangan memberi
-        // damage = kekuatan Serbu penyerang — menang atau kalah,
-        // penjaga tetap berdarah. Menang ronde (serang > power
-        // penjaga saat ini) = pemenang juga kehilangan 10% Serbu
-        // (min 1); kalah ronde = SEMUA Serbu gugur (level 200).
-        // Power penjaga saat ini = ceil(50 × HP/150) — makin sekarat
-        // makin lemah. HP 0 → penjaga mati → penantang menempati
-        // (walau Serbunya habis karena 10% itu). Penjaga sudah kalah
-        // minggu ini → tidak ada yang bisa diserang ("kirim
-        // pasukan dulu").
+        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC,
+        // dasar Lv 3, HP 100, power 40, hanya bertahan; berevolusi
+        // tiap minggu yang dikalahkan). Tiap serangan memberi damage
+        // = kekuatan Serbu penyerang — menang atau kalah, penjaga
+        // tetap berdarah. Menang ronde (serang > power penjaga saat
+        // ini) = pemenang juga kehilangan 10% Serbu (min 1); kalah
+        // ronde = korban 10% + 10% × level penjaga (Lv 3 → 40%),
+        // sisanya pulang ke camp. Power penjaga saat ini =
+        // ceil(power × HP/maxHp) — makin sekarat makin lemah. HP 0
+        // → penjaga mati → penantang menempati (walau Serbunya habis
+        // karena 10% itu). Penjaga sudah kalah minggu ini → tidak
+        // ada yang bisa diserang ("kirim pasukan dulu").
         const g = await loadDungeonGuardian(db, weekStart);
         if (g.defeated) return fail(S.errDungeonNoHolder);
         const myTroops = await loadTroops(db, p.id);
         const attackerPower = troopPower(mine.attack, myTroops.attack.level);
-        const defenderPower = dungeonGuardianPower(g.hp);
+        const defenderPower = dungeonGuardianPower(g.hp, g);
         const damage = attackerPower;
         const hpAfter = Math.max(0, g.hp - damage);
         const won = attackerPower > defenderPower; // seri = penjaga bertahan
         const defenderName = S.dungeonGuardianName;
         // Pemenang juga berdarah (2026-12-01): 10% Serbu penyerang
         // gugur tiap ronde menang — penjaga TIDAK kehilangan pasukan
-        // (ia kehilangan HP, bukan kill). Kalah ronde = SEMUA Serbu
-        // gugur (level 200).
+        // (ia kehilangan HP, bukan kill). Kalah ronde = korban
+        // 10% + 10% × level penjaga; sisanya pulang ke camp.
         const winnerDead = won ? dungeonWinnerCasualties(mine.attack) : 0;
         const dead = won
           ? 0
-          : dungeonCasualties(mine.attack, DUNGEON_GUARDIAN_LEVEL);
+          : dungeonCasualties(mine.attack, g.level);
         if (won) mine.attack -= winnerDead;
-        else mine.attack = 0; // semua Serbu gugur, tidak ada yang pulang
+        else {
+          const attackLeft = mine.attack - dead;
+          if (attackLeft > 0)
+            await adjustCampTroops(db, p.id, "attack", attackLeft);
+          mine.attack = 0;
+        }
         await saveDungeonGuardian(db, weekStart, hpAfter);
         if (hpAfter <= 0) mine.isHolder = true; // TETAP menempati walau Serbu habis (0 pasukan)
         await saveDungeonDeployment(db, mine);
@@ -5305,6 +5417,7 @@ export const gameActions = {
             S.logDungeonGuardianHit(
               damage,
               hpAfter,
+              g.maxHp,
               attackerPower,
               defenderPower,
               winnerDead,
@@ -5323,6 +5436,7 @@ export const gameActions = {
               defenderPower,
               damage,
               hpAfter,
+              g.maxHp,
             ),
             null,
           );

@@ -99,7 +99,7 @@ function tierBox(level: number): string {
     default: return "border-red-400/70 bg-red-500/15 shadow-[0_0_14px_rgba(248,113,113,0.30)]";
   }
 }
-/** Treatment bos untuk Penjaga Gua (Lv 200): latar hitam-merah. */
+/** Treatment bos untuk Penjaga Gua: latar hitam-merah. */
 const GUARDIAN_BOX = "border-red-500/70 bg-black/50 shadow-[0_0_16px_rgba(239,68,68,0.35)]";
 
 type GameState = ApiResponse<typeof api, "getGameState">;
@@ -1825,7 +1825,7 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDun
           <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
           <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
           <span className="mt-1 block text-xs font-bold text-red-300">{data.dungeon.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(data.dungeon.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(data.dungeon.nextOpensAt).getTime(), now) })}</span>
-          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : data.dungeon.guardian.alive ? t("dungeonGuardianAlive") : t("dungeonGuardianEmpty")}</span>
+          <span className="mt-0.5 block text-xs text-[var(--dim)]">{data.dungeon.holder ? t("dungeonHolder", { name: data.dungeon.holder.name }) : data.dungeon.guardian.alive ? t("dungeonGuardianAlive", { level: data.dungeon.guardian.level }) : t("dungeonGuardianEmpty")}</span>
         </span>
         <ChevronRightIcon size={18} />
       </button>
@@ -1929,12 +1929,12 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${d.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{d.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span>
         </div>
         <p className="mt-1 text-xs font-bold text-red-300">{d.open ? t("dungeonClosesIn", { dur: fmtCountdown(new Date(d.closesAt).getTime(), now) }) : t("dungeonOpensIn", { dur: fmtCountdown(new Date(d.nextOpensAt).getTime(), now) })}</p>
-        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderDefense", { n: d.holder.defenseCount, level: d.holder.defenseLevel })}` : d.guardian.alive ? t("dungeonGuardianAlive") : t("dungeonGuardianEmpty")}</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderDefense", { n: d.holder.defenseCount, level: d.holder.defenseLevel })}` : d.guardian.alive ? t("dungeonGuardianAlive", { level: d.guardian.level }) : t("dungeonGuardianEmpty")}</p>
         {mine?.isHolder && (<p className="mt-1 text-xs font-bold text-emerald-300">{t("dungeonYouHold")}</p>)}
       </div>
       <p className="text-xs text-[var(--dim)]">{t("dungeonPowerHint")}</p>
       {/* Panel Penjaga Gua (2026-11-30): gambar monster di samping kiri,
-       *  treatment bos hitam-merah + label Lv 200 + bar HP. Angka
+       *  treatment bos hitam-merah + label Lv + bar HP. Angka
        *  kekuatan musuh TIDAK ditampilkan (pemain menghitung sendiri). */}
       <div className={`flex items-center gap-3 rounded-2xl border-2 p-3 ${GUARDIAN_BOX}`}>
         <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-20 w-20 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
