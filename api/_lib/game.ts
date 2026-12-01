@@ -3185,10 +3185,24 @@ const wdShape = z.object({
   // saat WD dibuat, supaya flag yang menyala belakangan (atau sudah
   // dibersihkan) langsung tercermin di antrean Kendali.
   needsReview: z.boolean(),
+  // Anti-cheat (2026-12-01): alasan + skor flag pemilik WD — HANYA
+  // untuk admin (null untuk pemain biasa, supaya aturan anti-cheat
+  // tidak terbuka ke pemain). Kartu WD di Kendali menampilkan
+  // keduanya langsung, jadi admin tidak perlu lagi membuka daftar
+  // "Pemain Mencurigakan" untuk tahu kenapa WD ini ditandai.
+  flagReason: z.string().nullable(),
+  flagScore: z.number().nullable(),
 });
 
 type WdRow = typeof schema.wdRequests.$inferSelect;
-function toWd(row: WdRow, needsReview: boolean): z.infer<typeof wdShape> {
+function toWd(
+  row: WdRow,
+  flag: {
+    needsReview: boolean;
+    flagReason: string | null;
+    flagScore: number | null;
+  },
+): z.infer<typeof wdShape> {
   return {
     id: row.id,
     walletAddress: row.walletAddress,
@@ -3201,7 +3215,9 @@ function toWd(row: WdRow, needsReview: boolean): z.infer<typeof wdShape> {
     payoutError: row.payoutError,
     createdAt: row.createdAt.toISOString(),
     processedAt: row.processedAt ? row.processedAt.toISOString() : null,
-    needsReview,
+    needsReview: flag.needsReview,
+    flagReason: flag.flagReason,
+    flagScore: flag.flagScore,
   };
 }
 
@@ -3799,16 +3815,26 @@ export const gameActions = {
       // paket GRAM di bawah dihitung dari harga ini, jadi pemain
       // selalu melihat jumlah GRAM yang berlaku saat ini.
       const gramPriceUsd = await getGramPriceUsd();
-      // Anti-cheat: skor risiko pemilik tiap WD di antrean — WD
-      // pemilik yang sedang berisiko ditandai needsReview.
-      const riskByOwner = new Map<number, number>();
+      // Anti-cheat: skor risiko + alasan flag pemilik tiap WD di
+      // antrean — WD pemilik yang sedang berisiko ditandai
+      // needsReview, dan (khusus admin) kartunya membawa alasan +
+      // skor flag itu langsung.
+      const flagByOwner = new Map<
+        number,
+        { risk: number; reason: string | null }
+      >();
       if (wdRows.length > 0) {
         const ownerIds = [...new Set(wdRows.map((w) => w.playerId))];
         const riskRows = await db
-          .select({ id: schema.player.id, risk: schema.player.riskScore })
+          .select({
+            id: schema.player.id,
+            risk: schema.player.riskScore,
+            reason: schema.player.flagReason,
+          })
           .from(schema.player)
           .where(inArray(schema.player.id, ownerIds));
-        for (const r of riskRows) riskByOwner.set(r.id, r.risk);
+        for (const r of riskRows)
+          flagByOwner.set(r.id, { risk: r.risk, reason: r.reason });
       }
       // Anti-cheat: daftar pemain mencurigakan — hanya untuk admin.
       const flaggedPlayers = session.isAdmin
@@ -4095,7 +4121,18 @@ export const gameActions = {
               level >= u.maxLevel ? null : researchDurationSec(level + 1),
           };
         }),
-        withdrawals: wdRows.map((w) => toWd(w, (riskByOwner.get(w.playerId) ?? 0) > 0)),
+        withdrawals: wdRows.map((w) => {
+          const f = flagByOwner.get(w.playerId);
+          const needsReview = (f?.risk ?? 0) > 0;
+          // Alasan + skor hanya untuk admin; pemain biasa mendapat
+          // null (aturan anti-cheat tidak dibuka ke pemain).
+          const showFlag = session.isAdmin && needsReview;
+          return toWd(w, {
+            needsReview,
+            flagReason: showFlag ? (f?.reason ?? null) : null,
+            flagScore: showFlag ? (f?.risk ?? null) : null,
+          });
+        }),
         premiumOrders: orderRows.map((o) => ({
           id: o.id,
           plan: o.plan,
