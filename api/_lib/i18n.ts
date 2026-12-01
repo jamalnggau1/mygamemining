@@ -284,6 +284,7 @@ export interface ServerStrings {
   errWdAlreadyDone: string;
   errWdNotPaid: string;
   errChannelPostFailed: string;
+  errWdAlreadyAnnounced: string;
   errAdminOnly: string;
   errUnknownAction: (action: string) => string;
   // Activity log messages
@@ -342,6 +343,10 @@ export interface ServerStrings {
   // bahasa PENERIMA (dari player.language), bukan bahasa admin.
   wdNotifyApproved: (usdt: number) => string;
   wdNotifyPaid: (usdt: number, hash?: string) => string;
+  // Notifikasi penolakan WD (2026-12-01, owner): SENGAJA netral —
+  // hanya "penarikanmu ditolak" + KT dikembalikan, TANPA menyebut
+  // pelanggaran/anti-cheat supaya pemain tidak membaca sistemnya.
+  wdNotifyRejected: (usdt: number, kt: number) => string;
   // Payout OTOMATIS (2026-12-01): log + error kirim otomatis.
   logWdPaidAuto: (id: number, usdt: number) => string;
   errPayoutInProgress: string;
@@ -573,6 +578,7 @@ const id: ServerStrings = {
   errWdNotPaid: "WD ini belum berstatus Dibayar.",
   errChannelPostFailed:
     "Gagal mengirim pengumuman ke channel — pastikan bot sudah jadi admin channel. WD tetap dibayar.",
+  errWdAlreadyAnnounced: "WD ini sudah diumumkan ke channel.",
   errPayoutInProgress: "Pengiriman otomatis sedang berjalan — tunggu sebentar.",
   errPayoutUncertain:
     "Status pengiriman tidak pasti — periksa dompet payout sebelum kirim ulang, atau tandai dibayar manual dengan hash-nya.",
@@ -638,6 +644,8 @@ const id: ServerStrings = {
     `✅ <b>WD disetujui!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah disetujui</b> dan sedang diproses.`,
   wdNotifyPaid: (usdt, hash) =>
     `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
+  wdNotifyRejected: (usdt, kt) =>
+    `❌ <b>Penarikanmu ditolak.</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT ditolak</b>. ${fmtNum(kt, "id")} KT sudah dikembalikan ke saldomu.`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.\n${url}`,
   logWdReject: (id, kt) =>
@@ -880,6 +888,8 @@ const en: ServerStrings = {
   errWdNotPaid: "This withdrawal is not Paid yet.",
   errChannelPostFailed:
     "Could not post the announcement to the channel — make sure the bot is a channel admin. The withdrawal is still paid.",
+  errWdAlreadyAnnounced:
+    "This withdrawal has already been announced to the channel.",
   errPayoutInProgress: "Automatic payout is already in progress — please wait a moment.",
   errPayoutUncertain:
     "Payout status is uncertain — check the payout wallet before retrying, or mark it paid manually with its hash.",
@@ -945,6 +955,8 @@ const en: ServerStrings = {
     `✅ <b>Withdrawal approved!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been approved</b> and is being processed.`,
   wdNotifyPaid: (usdt, hash) =>
     `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
+  wdNotifyRejected: (usdt, kt) =>
+    `❌ <b>Your withdrawal was rejected.</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT was rejected</b>. ${fmtNum(kt, "en")} KT has been returned to your balance.`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.\n${url}`,
   logWdReject: (id, kt) =>
@@ -1188,6 +1200,7 @@ const ru: ServerStrings = {
   errWdNotPaid: "Этот вывод ещё не выплачен.",
   errChannelPostFailed:
     "Не удалось отправить объявление в канал — убедитесь, что бот является администратором канала. Вывод при этом выплачен.",
+  errWdAlreadyAnnounced: "Этот вывод уже объявлен в канале.",
   errPayoutInProgress: "Автовыплата уже выполняется — подождите немного.",
   errPayoutUncertain:
     "Статус выплаты неясен — проверьте кошелёк выплат, прежде чем повторять, или отметьте оплаченным вручную с хешем.",
@@ -1253,6 +1266,8 @@ const ru: ServerStrings = {
     `✅ <b>Вывод одобрен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT одобрен</b> и обрабатывается.`,
   wdNotifyPaid: (usdt, hash) =>
     `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!${hash ? `\nХеш: <code>${hash}</code>` : ""}`,
+  wdNotifyRejected: (usdt, kt) =>
+    `❌ <b>Твой вывод отклонён.</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT отклонён.</b> ${fmtNum(kt, "ru")} KT возвращены на твой баланс.`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.\n${url}`,
   logWdReject: (id, kt) =>

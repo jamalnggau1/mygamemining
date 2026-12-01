@@ -225,6 +225,15 @@ export const wdRequests = pgTable(
       .notNull()
       .default("idle"),
     payoutError: text("payout_error"),
+    // Pengumuman channel (2026-12-01, migrasi 0020): kapan WD ini
+    // berhasil diumumkan ke channel — satu WD hanya diumumkan SEKALI
+    // (klaim atomik WHERE channel_announced_at IS NULL mencegah
+    // double-post). NULL = belum pernah diumumkan / posting gagal
+    // (bisa kirim ulang).
+    channelAnnouncedAt: timestamp("channel_announced_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),

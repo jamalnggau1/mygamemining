@@ -3192,6 +3192,10 @@ const wdShape = z.object({
   // "Pemain Mencurigakan" untuk tahu kenapa WD ini ditandai.
   flagReason: z.string().nullable(),
   flagScore: z.number().nullable(),
+  // Pengumuman channel (2026-12-01, migrasi 0020): true bila WD ini
+  // sudah diumumkan ke channel — tombol "Kirim ke channel" di Kendali
+  // disembunyikan bila true, supaya pengumuman tidak double.
+  channelAnnounced: z.boolean(),
 });
 
 type WdRow = typeof schema.wdRequests.$inferSelect;
@@ -3218,6 +3222,7 @@ function toWd(
     needsReview: flag.needsReview,
     flagReason: flag.flagReason,
     flagScore: flag.flagScore,
+    channelAnnounced: row.channelAnnouncedAt !== null,
   };
 }
 
@@ -3289,17 +3294,24 @@ function buildChannelWdPost(args: {
 }
 
 /** Mengumumkan satu WD yang sudah dibayar ke channel resmi.
- *  Mengembalikan { ok, number } — number = nomor urut #N (null bila
- *  hash tidak ada). TIDAK PERNAH throw: gagal posting (bot belum
- *  admin channel, jaringan) mengembalikan ok:false dan WD tetap
- *  dibayar. Dipakai otomatis di markPaid dan manual lewat aksi
- *  announceWdToChannel (kirim ulang memakai nomor yang sama). */
+ *  Mengembalikan { ok, number, alreadyAnnounced? } — number = nomor
+ *  urut #N (null bila hash tidak ada). TIDAK PERNAH throw: gagal
+ *  posting (bot belum admin channel, jaringan) mengembalikan ok:false
+ *  dan WD tetap dibayar. Dipakai otomatis di markPaid dan manual
+ *  lewat aksi announceWdToChannel (kirim ulang memakai nomor yang
+ *  sama). SATU WD HANYA DIUMUMKAN SEKALI (2026-12-01, owner): klaim
+ *  atomik atas wd_requests.channel_announced_at (migrasi 0020) —
+ *  dua retry bersamaan / klik ganda tidak bisa double-post. Klaim
+ *  dilepas lagi bila posting gagal, supaya kirim ulang tetap bisa
+ *  dilakukan setelah bot jadi admin channel. */
 async function announceWdPaidToChannel(
   db: Db,
   wd: typeof schema.wdRequests.$inferSelect,
-): Promise<{ ok: boolean; number: number | null }> {
+): Promise<{ ok: boolean; number: number | null; alreadyAnnounced?: boolean }> {
   const hash = (wd.txRef ?? "").trim();
   if (!hash) return { ok: false, number: null };
+  let number: number | null = null;
+  let claimedIt = false;
   try {
     // Urutan pembayaran: processedAt dulu, id sebagai penyeimbang
     // (dua WD yang dibayar di milidetik yang sama mustahil lewat
@@ -3313,7 +3325,20 @@ async function announceWdPaidToChannel(
       .where(eq(schema.wdRequests.status, "paid"))
       .orderBy(schema.wdRequests.processedAt, schema.wdRequests.id);
     const idx = paid.findIndex((r) => r.id === wd.id);
-    const number = idx >= 0 ? idx + 1 : paid.length;
+    number = idx >= 0 ? idx + 1 : paid.length;
+    const claimed = await db
+      .update(schema.wdRequests)
+      .set({ channelAnnouncedAt: new Date() })
+      .where(
+        and(
+          eq(schema.wdRequests.id, wd.id),
+          isNull(schema.wdRequests.channelAnnouncedAt),
+        ),
+      )
+      .returning({ id: schema.wdRequests.id });
+    if (claimed.length === 0)
+      return { ok: false, number, alreadyAnnounced: true };
+    claimedIt = true;
     const ok = await sendChannelMessage({
       text: buildChannelWdPost({
         number,
@@ -3323,9 +3348,27 @@ async function announceWdPaidToChannel(
         hash,
       }),
     });
+    if (!ok) {
+      // Gagal posting (bot belum admin / jaringan): lepas klaim
+      // supaya admin bisa kirim ulang nanti.
+      await db
+        .update(schema.wdRequests)
+        .set({ channelAnnouncedAt: null })
+        .where(eq(schema.wdRequests.id, wd.id));
+    }
     return { ok, number };
   } catch {
-    return { ok: false, number: null };
+    // Klaim sempat berhasil lalu ada yang throw: lepas klaim supaya
+    // pengumuman masih bisa dikirim ulang (hanya bila klaim ini
+    // milik panggilan ini — jangan hapus penanda orang lain).
+    if (claimedIt) {
+      await db
+        .update(schema.wdRequests)
+        .set({ channelAnnouncedAt: null })
+        .where(eq(schema.wdRequests.id, wd.id))
+        .catch(() => undefined);
+    }
+    return { ok: false, number };
   }
 }
 
@@ -6700,9 +6743,16 @@ export const gameActions = {
 
       // Menandai WD dibayar (dipakai jalur manual DAN otomatis):
       // status paid + hash tersimpan + total WD pemain naik + log +
-      // notifikasi berisi hash bila ada.
-      const markPaid = async (txHash: string | undefined, auto: boolean) => {
-        await db
+      // notifikasi berisi hash bila ada. Mengembalikan false bila WD
+      // ini SUDAH dibayar oleh panggilan lain yang balapan — klaim
+      // atomik approved→paid di bawah memastikan pengumuman channel
+      // + total WD + notifikasi hanya terjadi SEKALI (2026-12-01,
+      // owner: pengiriman ke channel tidak boleh double).
+      const markPaid = async (
+        txHash: string | undefined,
+        auto: boolean,
+      ): Promise<boolean> => {
+        const claimed = await db
           .update(schema.wdRequests)
           .set({
             status: "paid",
@@ -6711,7 +6761,14 @@ export const gameActions = {
             payoutStatus: auto ? "sent" : wd.payoutStatus,
             processedAt: new Date(),
           })
-          .where(eq(schema.wdRequests.id, wd.id));
+          .where(
+            and(
+              eq(schema.wdRequests.id, wd.id),
+              eq(schema.wdRequests.status, "approved"),
+            ),
+          )
+          .returning({ id: schema.wdRequests.id });
+        if (claimed.length === 0) return false;
         await db
           .update(schema.player)
           .set({ totalWdPaidUsdt: target.totalWdPaidUsdt + wd.amountUsdt })
@@ -6740,6 +6797,7 @@ export const gameActions = {
           ...wd,
           txRef: txHash ?? wd.txRef,
         });
+        return true;
       };
       // Satu percobaan kirim otomatis: kirim + verifikasi on-chain.
       // Sukses → WD paid. Gagal kirim → tetap 'approved' +
@@ -7005,6 +7063,16 @@ export const gameActions = {
         .set({ ktBalance: roundKt(target.ktBalance + wd.amountKt) })
         .where(eq(schema.player.id, target.id));
       await logActivity(db, wd.playerId, "wd_reject", S.logWdReject(wd.id, wd.amountKt), wd.amountKt);
+      // Notifikasi penolakan ke pemain (2026-12-01, owner): SENGAJA
+      // netral — hanya "penarikanmu ditolak" + KT dikembalikan, TANPA
+      // alasan pelanggaran/anti-cheat supaya pemain tidak membaca
+      // sistemnya. Bahasa = bahasa PENERIMA. Best-effort seperti
+      // notifikasi lain: gagal kirim tidak mengembalikan penolakan.
+      await notifyPlayer(
+        target.telegramId,
+        T.wdNotifyRejected(wd.amountUsdt, wd.amountKt),
+        "HTML",
+      );
       return {
         ok: true,
         error: null,
@@ -7038,6 +7106,12 @@ export const gameActions = {
       if (wd.status !== "paid")
         return { ok: false, error: S.errWdNotPaid, number: null };
       const r = await announceWdPaidToChannel(db, wd);
+      if (r.alreadyAnnounced)
+        return {
+          ok: false,
+          error: S.errWdAlreadyAnnounced,
+          number: r.number,
+        };
       if (!r.ok)
         return {
           ok: false,
