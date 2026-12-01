@@ -183,6 +183,75 @@ async function getTonClient(): Promise<
   });
 }
 
+/** Alamat jetton wallet USDT + saldo USDT dompet payout, dibaca lewat
+ *  TonAPI — BUKAN lewat panggilan get-method toncenter.
+ *
+ *  Latar (2026-12-01, WD pertama owner gagal live): `getWalletAddress`
+ *  on-chain via toncenter publik (tanpa API key) gagal dengan
+ *  "Tidak bisa membaca jetton wallet payout" — toncenter publik
+ *  dibatasi 1 req/detik/IP dan IP egress Vercel dipakai bersama,
+ *  jadi panggilan kedua (setelah getSeqno) kena 429. TonAPI sudah
+ *  dipakai verifikasi (tanpa key) dan mengembalikan alamat + saldo
+ *  dalam SATU panggilan REST — sekaligus memberi cek saldo sebelum
+ *  kirim, supaya transfer yang pasti gagal (saldo kurang) tidak
+ *  dikirim sama sekali.
+ *
+ *  Akun yang belum pernah menerima USDT → TonAPI 404 → error yang
+ *  jelas (dompet payout perlu diisi USDT dulu), bukan error baca. */
+export async function getPayoutJettonWallet(
+  payoutAddress: Address,
+  fetchImpl?: typeof fetch,
+): Promise<{ walletAddress: Address; balanceUsdt: number }> {
+  const f = fetchImpl ?? payoutFetch;
+  let res: Response;
+  try {
+    res = await f(
+      `${TONAPI_BASE}/v2/accounts/${payoutAddress.toString()}/jettons/${USDT_JETTON_MASTER.toString()}`,
+      { headers: { Accept: "application/json" } },
+    );
+  } catch {
+    throw new Error(
+      "Tidak bisa menghubungi TonAPI untuk membaca dompet payout",
+    );
+  }
+  if (res.status === 404) {
+    throw new Error(
+      "Dompet payout belum punya USDT — kirim USDT ke alamat dompet payout dulu",
+    );
+  }
+  if (!res.ok) {
+    throw new Error("Tidak bisa membaca dompet payout (TonAPI)");
+  }
+  let data: {
+    balance?: string;
+    wallet_address?: { address?: string } | null;
+  };
+  try {
+    data = (await res.json()) as typeof data;
+  } catch {
+    throw new Error("Tidak bisa membaca dompet payout (TonAPI)");
+  }
+  const walletRaw = data.wallet_address?.address;
+  if (!walletRaw) {
+    throw new Error(
+      "Dompet payout belum punya USDT — kirim USDT ke alamat dompet payout dulu",
+    );
+  }
+  let walletAddress: Address;
+  try {
+    walletAddress = Address.parse(walletRaw);
+  } catch {
+    throw new Error("Tidak bisa membaca dompet payout (TonAPI)");
+  }
+  let balanceUsdt = 0;
+  try {
+    balanceUsdt = Number(BigInt(data.balance ?? "0")) / USDT_BASE_UNITS;
+  } catch {
+    balanceUsdt = 0;
+  }
+  return { walletAddress, balanceUsdt };
+}
+
 /** Body pesan transfer Jetton standar (op 0xf8a7ea5): query_id, jumlah,
  *  penerima, response_destination (kelebihan TON kembali ke dompet
  *  payout), tanpa custom payload, forward TON, tanpa forward payload. */
@@ -218,22 +287,36 @@ async function sendUsdtReal(
     throw new Error("Alamat dompet pemain tidak valid");
   }
   const client = await getTonClient();
-  const { WalletContractV4, JettonMaster, internal } = await loadTonLibs();
+  const { WalletContractV4, internal } = await loadTonLibs();
   const wallet = client.open(
     WalletContractV4.create({ publicKey: keyPair.publicKey, workchain: 0 }),
   );
-  let seqno: number;
-  try {
-    seqno = await wallet.getSeqno();
-  } catch {
+  // getSeqno masih lewat toncenter publik (tanpa API key) — coba
+  // hingga 3× dengan jeda 1 detik karena rate limit 1 req/detik/IP
+  // di IP egress Vercel yang dipakai bersama.
+  let seqno: number | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await sleep(1000);
+    try {
+      seqno = await wallet.getSeqno();
+      break;
+    } catch {
+      // Coba lagi; kegagalan terakhir dilaporkan di bawah.
+    }
+  }
+  if (seqno === null) {
     throw new Error("Tidak bisa membaca dompet payout (jaringan TON)");
   }
-  const master = client.open(JettonMaster.create(USDT_JETTON_MASTER));
-  let jettonWalletAddress: Address;
-  try {
-    jettonWalletAddress = await master.getWalletAddress(address);
-  } catch {
-    throw new Error("Tidak bisa membaca jetton wallet payout");
+  // Alamat + saldo jetton wallet dibaca lewat TonAPI (satu panggilan
+  // REST) — panggilan get-method toncenter untuk ini gagal live
+  // 2026-12-01 (rate limit toncenter publik). Saldo dicek dulu:
+  // transfer yang pasti gagal karena saldo kurang tidak dikirim.
+  const { walletAddress: jettonWalletAddress, balanceUsdt } =
+    await getPayoutJettonWallet(address);
+  if (balanceUsdt < amountUsdt) {
+    throw new Error(
+      `Saldo USDT dompet payout tidak cukup (${balanceUsdt} USDT, butuh ${amountUsdt} USDT)`,
+    );
   }
   const queryId =
     BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));

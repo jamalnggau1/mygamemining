@@ -6864,11 +6864,13 @@ export const gameActions = {
             payoutError: wd.payoutError,
           };
         await logActivity(db, wd.playerId, "wd_approve", S.logWdApprove(wd.id, wd.amountUsdt), null);
-        await notifyPlayer(
-          target.telegramId,
-          T.wdNotifyApproved(wd.amountUsdt),
-          "HTML",
-        );
+        // TIDAK ada notifikasi "disetujui" di jalur otomatis
+        // (2026-12-01, owner): approve langsung mencoba kirim, dan
+        // pemain mendapat notifikasi "dibayar" berisi hash detik
+        // kemudian — notifikasi "disetujui" hanya jadi ganda dan
+        // menyesatkan bila kirimnya gagal. Alur MANUAL (di atas)
+        // tetap mengirimnya, karena di sana tidak ada notifikasi
+        // dibayar yang segera menyusul.
         return await attemptAutoPayout();
       }
 
