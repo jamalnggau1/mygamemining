@@ -90,8 +90,6 @@ const ATTACHED_TON = toNano("0.1");
 const FORWARD_TON = toNano("0.01");
 
 const TONAPI_BASE = "https://tonapi.io";
-const DEFAULT_TONCENTER_ENDPOINT =
-  "https://toncenter.com/api/v2/jsonRPC";
 
 const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -172,17 +170,6 @@ export async function loadPayoutWallet(): Promise<{
   return { address: contract.address, keyPair };
 }
 
-async function getTonClient(): Promise<
-  InstanceType<TonLibs["TonClient"]>
-> {
-  const { TonClient } = await loadTonLibs();
-  return new TonClient({
-    endpoint:
-      process.env.PAYOUT_TON_ENDPOINT?.trim() ||
-      DEFAULT_TONCENTER_ENDPOINT,
-  });
-}
-
 /** Alamat jetton wallet USDT + saldo USDT dompet payout, dibaca lewat
  *  TonAPI — BUKAN lewat panggilan get-method toncenter.
  *
@@ -252,6 +239,102 @@ export async function getPayoutJettonWallet(
   return { walletAddress, balanceUsdt };
 }
 
+/** Seqno dompet payout lewat TonAPI (`GET /v2/wallet/{addr}/seqno`).
+ *  Toncenter publik (yang dipakai sebelumnya) dibatasi 1 req/detik/IP
+ *  dan IP egress Vercel dipakai bersama — getSeqno di sana kena 429
+ *  (WD owner 2026-12-01). TonAPI jauh lebih longgar; dicoba hingga
+ *  3× bila gagal sesaat. */
+export async function getWalletSeqnoViaTonApi(
+  payoutAddress: Address,
+  fetchImpl?: typeof fetch,
+): Promise<number> {
+  const f = fetchImpl ?? payoutFetch;
+  let lastError = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await sleep(1000);
+    let res: Response;
+    try {
+      res = await f(
+        `${TONAPI_BASE}/v2/wallet/${payoutAddress.toString()}/seqno`,
+        { headers: { Accept: "application/json" } },
+      );
+    } catch (e) {
+      lastError = shortPayoutError(e);
+      continue;
+    }
+    if (!res.ok) {
+      lastError = `HTTP ${res.status}`;
+      continue;
+    }
+    try {
+      const data = (await res.json()) as { seqno?: number };
+      if (typeof data.seqno !== "number") {
+        lastError = "jawaban TonAPI tanpa seqno";
+        continue;
+      }
+      return data.seqno;
+    } catch {
+      lastError = "jawaban TonAPI tidak bisa dibaca";
+      continue;
+    }
+  }
+  throw new Error(
+    `Tidak bisa membaca dompet payout (jaringan TON)${lastError ? `: ${lastError}` : ""}`,
+  );
+}
+
+/** Kirim pesan eksternal (BOC) ke jaringan TON lewat TonAPI
+ *  (`POST /v2/blockchain/message`) — BUKAN lewat toncenter publik.
+ *
+ *  Latar (2026-12-01): `wallet.send` via toncenter kena 429
+ *  ("Request failed with status code 429") karena endpoint publik
+ *  itu dibatasi 1 req/detik/IP dan IP egress Vercel dipakai bersama
+ *  — bukan karena game mengirim terlalu banyak. TonAPI sudah dipakai
+ *  untuk baca + verifikasi dan endpoint kirimnya bisa dipakai tanpa
+ *  API key (teruji live: BOC tidak valid ditolak 406, bukan 401).
+ *
+ *  Aman diulang: pesan yang sama membawa seqno yang sama — bila
+ *  kiriman pertama ternyata sudah diterima, kiriman ulang ditolak
+ *  jaringan (seqno sudah terpakai), tidak pernah double-kirim.
+ *  Hanya 429/5xx yang diulang (maks 3×); 4xx lain langsung gagal. */
+export async function sendBocViaTonApi(
+  message: Cell,
+  fetchImpl?: typeof fetch,
+): Promise<void> {
+  const f = fetchImpl ?? payoutFetch;
+  const boc = message.toBoc().toString("base64");
+  let lastError = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await sleep(attempt === 1 ? 1000 : 2000);
+    let res: Response;
+    try {
+      res = await f(`${TONAPI_BASE}/v2/blockchain/message`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ boc }),
+      });
+    } catch (e) {
+      lastError = shortPayoutError(e);
+      continue;
+    }
+    if (res.ok) return;
+    const status = res.status;
+    let detail = `HTTP ${status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (typeof data.error === "string" && data.error) detail = data.error;
+    } catch {
+      // Biarkan detail = HTTP {status}.
+    }
+    lastError = detail;
+    if (status !== 429 && (status < 500 || status >= 600)) break;
+  }
+  throw new Error(`TonAPI menolak pengiriman: ${lastError}`);
+}
+
 /** Body pesan transfer Jetton standar (op 0xf8a7ea5): query_id, jumlah,
  *  penerima, response_destination (kelebihan TON kembali ke dompet
  *  payout), tanpa custom payload, forward TON, tanpa forward payload. */
@@ -286,27 +369,14 @@ async function sendUsdtReal(
   } catch {
     throw new Error("Alamat dompet pemain tidak valid");
   }
-  const client = await getTonClient();
   const { WalletContractV4, internal } = await loadTonLibs();
-  const wallet = client.open(
-    WalletContractV4.create({ publicKey: keyPair.publicKey, workchain: 0 }),
-  );
-  // getSeqno masih lewat toncenter publik (tanpa API key) — coba
-  // hingga 3× dengan jeda 1 detik karena rate limit 1 req/detik/IP
-  // di IP egress Vercel yang dipakai bersama.
-  let seqno: number | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await sleep(1000);
-    try {
-      seqno = await wallet.getSeqno();
-      break;
-    } catch {
-      // Coba lagi; kegagalan terakhir dilaporkan di bawah.
-    }
-  }
-  if (seqno === null) {
-    throw new Error("Tidak bisa membaca dompet payout (jaringan TON)");
-  }
+  // createTransfer hanya menandatangani lokal (tanpa jaringan) —
+  // tidak perlu TonClient; semua baca + kirim kini lewat TonAPI.
+  const wallet = WalletContractV4.create({
+    publicKey: keyPair.publicKey,
+    workchain: 0,
+  });
+  const seqno = await getWalletSeqnoViaTonApi(address);
   // Alamat + saldo jetton wallet dibaca lewat TonAPI (satu panggilan
   // REST) — panggilan get-method toncenter untuk ini gagal live
   // 2026-12-01 (rate limit toncenter publik). Saldo dicek dulu:
@@ -326,7 +396,7 @@ async function sendUsdtReal(
     to,
     responseDestination: address,
   });
-  const message = await wallet.createTransfer({
+  const message = wallet.createTransfer({
     seqno,
     secretKey: keyPair.secretKey,
     messages: [
@@ -335,7 +405,7 @@ async function sendUsdtReal(
   });
   const msgHash = message.hash().toString("hex");
   try {
-    await wallet.send(message);
+    await sendBocViaTonApi(message);
   } catch (e) {
     throw new Error(
       `Gagal mengirim ke jaringan TON: ${shortPayoutError(e)}`,
