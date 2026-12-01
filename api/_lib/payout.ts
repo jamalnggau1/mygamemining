@@ -21,8 +21,26 @@
 //   history: penerima + jumlah + hanya event SETELAH pengiriman);
 //   hash dari pengirim hanya dipakai sebagai petunjuk, bukan bukti.
 
-import { Address, beginCell, toNano, type Cell } from "@ton/core";
-import { toRawAddress } from "./ton";
+// STUB IMPORT — BISECT PREVIEW (2026-12-01): import statis @ton/core +
+// ./ton diganti stub lokal. Versi all-lazy (tanpa eksekusi top-level)
+// TETAP crash di preview, jadi tersangka terakhir adalah import statis
+// ini sendiri. JANGAN DI-PUSH KE MAIN. File asli:
+// ~/workspace/payout-backup/payout-all-lazy.ts
+const Address = {
+  parse: (_s: string): any => {
+    throw new Error("stub Address");
+  },
+};
+const beginCell = (): any => {
+  throw new Error("stub beginCell");
+};
+const toNano = (_s: string): any => {
+  throw new Error("stub toNano");
+};
+type Cell = any;
+const toRawAddress = (_s: string): any => {
+  throw new Error("stub toRawAddress");
+};
 
 /** Library TON (@ton/ton + @ton/crypto) dimuat MALAS (dynamic import),
  *  bukan static import — pelajaran 2026-12-01: static import di file
