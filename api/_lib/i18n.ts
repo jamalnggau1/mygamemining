@@ -339,12 +339,7 @@ export interface ServerStrings {
   // Notifikasi Telegram ke pemilik WD (2026-11-24): dikirim dalam
   // bahasa PENERIMA (dari player.language), bukan bahasa admin.
   wdNotifyApproved: (usdt: number) => string;
-  wdNotifyPaid: (usdt: number, hash?: string) => string;
-  // Payout OTOMATIS (2026-12-01): log + error kirim otomatis.
-  logWdPaidAuto: (id: number, usdt: number) => string;
-  errPayoutInProgress: string;
-  errPayoutUncertain: string;
-  errPayoutNotVerified: string;
+  wdNotifyPaid: (usdt: number) => string;
   // Pengingat tidak aktif (2026-11-24): sama, per bahasa pemain.
   nudgeText: (url: string, remainingPct: number) => string;
   logWdReject: (id: number, kt: number) => string;
@@ -568,10 +563,6 @@ const id: ServerStrings = {
   errWdApproveNotPending: "Hanya WD Menunggu yang bisa disetujui.",
   errWdPayNotApproved: "WD harus Disetujui dulu sebelum ditandai Dibayar.",
   errWdAlreadyDone: "WD ini sudah selesai diproses.",
-  errPayoutInProgress: "Pengiriman otomatis sedang berjalan — tunggu sebentar.",
-  errPayoutUncertain:
-    "Status pengiriman tidak pasti — periksa dompet payout sebelum kirim ulang, atau tandai dibayar manual dengan hash-nya.",
-  errPayoutNotVerified: "Terkirim tapi belum terverifikasi on-chain.",
   errAdminOnly: "Aksi ini hanya bisa dilakukan pemilik.",
   errUnknownAction: (action) => `Aksi tidak dikenal: ${action}`,
   logScan: (expName, veinCount) =>
@@ -627,12 +618,10 @@ const id: ServerStrings = {
     `WD #${id} (${usdt} USDT) disetujui — siap kirim USDT manual.`,
   logWdPaid: (id, usdt) =>
     `WD #${id} selesai — ${usdt} USDT telah dikirim manual ke dompet pemain.`,
-  logWdPaidAuto: (id, usdt) =>
-    `WD #${id} selesai — ${usdt} USDT terkirim OTOMATIS ke dompet pemain.`,
   wdNotifyApproved: (usdt) =>
     `✅ <b>WD disetujui!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah disetujui</b> dan sedang diproses.`,
-  wdNotifyPaid: (usdt, hash) =>
-    `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
+  wdNotifyPaid: (usdt) =>
+    `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.\n${url}`,
   logWdReject: (id, kt) =>
@@ -872,10 +861,6 @@ const en: ServerStrings = {
   errWdApproveNotPending: "Only a Pending withdrawal can be approved.",
   errWdPayNotApproved: "A withdrawal must be Approved before it can be marked Paid.",
   errWdAlreadyDone: "This withdrawal has already been processed.",
-  errPayoutInProgress: "Automatic payout is already in progress — please wait a moment.",
-  errPayoutUncertain:
-    "Payout status is uncertain — check the payout wallet before retrying, or mark it paid manually with its hash.",
-  errPayoutNotVerified: "Sent but not yet confirmed on-chain.",
   errAdminOnly: "Only the owner can do this.",
   errUnknownAction: (action) => `Unknown action: ${action}`,
   logScan: (expName, veinCount) =>
@@ -931,12 +916,10 @@ const en: ServerStrings = {
     `WD #${id} (${usdt} USDT) approved — ready for manual USDT transfer.`,
   logWdPaid: (id, usdt) =>
     `WD #${id} complete — ${usdt} USDT has been sent manually to the player's wallet.`,
-  logWdPaidAuto: (id, usdt) =>
-    `WD #${id} complete — ${usdt} USDT was sent AUTOMATICALLY to the player's wallet.`,
   wdNotifyApproved: (usdt) =>
     `✅ <b>Withdrawal approved!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been approved</b> and is being processed.`,
-  wdNotifyPaid: (usdt, hash) =>
-    `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
+  wdNotifyPaid: (usdt) =>
+    `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.\n${url}`,
   logWdReject: (id, kt) =>
@@ -1177,10 +1160,6 @@ const ru: ServerStrings = {
   errWdApproveNotPending: "Одобрить можно только вывод в статусе «Ожидание».",
   errWdPayNotApproved: "Вывод должен быть сначала одобрен, прежде чем его можно отметить оплаченным.",
   errWdAlreadyDone: "Этот вывод уже обработан.",
-  errPayoutInProgress: "Автовыплата уже выполняется — подождите немного.",
-  errPayoutUncertain:
-    "Статус выплаты неясен — проверьте кошелёк выплат, прежде чем повторять, или отметьте оплаченным вручную с хешем.",
-  errPayoutNotVerified: "Отправлено, но пока не подтверждено в сети.",
   errAdminOnly: "Это может делать только владелец.",
   errUnknownAction: (action) => `Неизвестное действие: ${action}`,
   logScan: (expName, veinCount) =>
@@ -1236,12 +1215,10 @@ const ru: ServerStrings = {
     `Вывод #${id} (${usdt} USDT) одобрен — готов к ручной отправке USDT.`,
   logWdPaid: (id, usdt) =>
     `Вывод #${id} завершён — ${usdt} USDT отправлены вручную на кошелёк игрока.`,
-  logWdPaidAuto: (id, usdt) =>
-    `Вывод #${id} завершён — ${usdt} USDT отправлены АВТОМАТИЧЕСКИ на кошелёк игрока.`,
   wdNotifyApproved: (usdt) =>
     `✅ <b>Вывод одобрен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT одобрен</b> и обрабатывается.`,
-  wdNotifyPaid: (usdt, hash) =>
-    `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!${hash ? `\nХеш: <code>${hash}</code>` : ""}`,
+  wdNotifyPaid: (usdt) =>
+    `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!`,
   nudgeText: (url, remainingPct) =>
     `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.\n${url}`,
   logWdReject: (id, kt) =>

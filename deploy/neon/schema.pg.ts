@@ -213,18 +213,6 @@ export const wdRequests = pgTable(
       .default("pending"),
     adminNote: text("admin_note"),
     txRef: text("tx_ref"),
-    // Payout OTOMATIS (2026-12-01, migrasi 0019): status pengiriman
-    // USDT dari dompet payout server — 'idle' = belum dicoba,
-    // 'sending' = sedang dikirim / terkirim tapi belum terverifikasi
-    // on-chain, 'sent' = terverifikasi + WD paid, 'failed' = kirim
-    // gagal (WD tetap 'approved', bisa kirim ulang). payout_error =
-    // pesan error terakhir (ditampilkan di kartu Kendali).
-    payoutStatus: text("payout_status", {
-      enum: ["idle", "sending", "sent", "failed"],
-    })
-      .notNull()
-      .default("idle"),
-    payoutError: text("payout_error"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),
