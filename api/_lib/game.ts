@@ -2609,30 +2609,49 @@ export function rollMineAmbush(
   };
 }
 
+/** Rampasan urat saat kalah disergap (2026-12-01, owner): Perompak
+ *  merampas 15% dari urat yang sedang dibor, minimal 1 unit —
+ *  dibulatkan (bukan dibulatkan ke bawah seperti rampasan kargo,
+ *  supaya urat kecil tetap dirampas: qty 1 → 1, qty 5 → 1,
+ *  qty 10 → 2). Diekspor untuk tes. */
+export function ambushVeinLootQty(qty: number): number {
+  return Math.max(1, Math.round(qty * PVP_STEAL_PCT));
+}
+
 /** Penyergapan saat mining (2026-11-29): dipanggil dari getGameState
  *  — klien me-refresh state tiap 5 dtk selagi aplikasi terbuka, jadi
  *  serangan mendarat ≤5 dtk setelah ambushAt. Selesai OTOMATIS:
  *  Drone Perisai melawan sendiri (tanpa pilihan lawan/lewati —
  *  serangan terjadi saat pemain sedang mengebor). Menang = aman;
- *  kalah = Perompak merampas 15% kargo (sama seperti PvP) + Drone
- *  Perisai yang kalah gugur 20%÷level; yang diserang kebal 1 jam
- *  (menang maupun kalah). Bila bor sudah selesai sebelum serangan
- *  sempat dicek, penyergapan TIDAK diselesaikan di sini — collectJob
- *  yang mencatatnya sebagai gagal (fizzle). Mengubah baris pemain
- *  (job + perisai) dan objek p/job yang diberikan, supaya
- *  getGameState tidak membaca nilai basi. Mengembalikan true bila
- *  sebuah penyergapan diselesaikan. */
+ *  kalah = Perompak merampas 15% kargo (sama seperti PvP) + 15%
+ *  dari urat yang sedang dibor (minimal 1 unit, 2026-12-01) +
+ *  Drone Perisai yang kalah gugur 20%÷level; yang diserang kebal
+ *  1 jam (menang maupun kalah). Bila bor sudah selesai sebelum
+ *  serangan sempat dicek, penyergapan TIDAK diselesaikan di sini —
+ *  collectJob yang mencatatnya sebagai gagal (fizzle). Mengubah
+ *  baris pemain (job + perisai + ekspedisi bila urat dirampas)
+ *  dan objek p/job/exp yang diberikan, supaya getGameState tidak
+ *  membaca nilai basi. Param exp opsional: bila diberikan (objek
+ *  ekspedisi yang sudah di-parse pemanggil), urat dimutasi di
+ *  objek yang SAMA; bila tidak, di-parse dari baris pemain.
+ *  Mengembalikan true bila sebuah penyergapan diselesaikan. */
 export async function resolveDueAmbush(
   db: Db,
   p: PlayerRow,
   job: Job | null,
   zoneIdx: number,
   lang: Lang,
+  exp?: Expedition | null,
 ): Promise<boolean> {
   if (!job || job.kind !== "mine" || job.ambushAt == null) return false;
   const now = Date.now();
   if (now >= job.endsAt) return false; // bor selesai duluan — fizzle di collectJob
   const S = serverStrings(lang);
+  // Ekspedisi saat ini — dipakai untuk merampas urat yang sedang
+  // dibor (lihat bawah). Objek yang sama dengan pemanggil bila
+  // diberikan, supaya respons getGameState yang sama langsung
+  // menampilkan qty urat yang baru.
+  const expedition = exp ?? parseExpedition(p.expedition);
   // Tandanya baru TERLIHAT di tengah bor (perbaikan 2026-11-29):
   // saat markAt lewat dan bor masih berjalan, tulis log "mengintai"
   // sekali saja + simpan job. Job lama (tanpa ambushMarkAt, dari
@@ -2675,6 +2694,17 @@ export async function resolveDueAmbush(
   }
   let lootKt = 0;
   let hadLoot = false;
+  // Rampasan urat (2026-12-01, owner): Perompak juga merampas 15%
+  // dari urat yang SEDANG dibor (minimal 1 unit) — sebelumnya dia
+  // hanya merampas kargo, yang sering kosong karena hasil bor saat
+  // itu belum ada. Urat berkurang sebanyak itu; sisanya tetap bisa
+  // dibor ulang (vein.mined tetap false, durasi bor ulang mengikuti
+  // qty yang sudah berkurang). Bila qty jadi 0, urat habis (mined)
+  // supaya ekspedisi bisa selesai tanpa mengebor urat 0. Bila urat
+  // tidak ditemukan (seharusnya tidak terjadi), jalur lama dipakai
+  // — kunci LoseEmpty dipertahankan untuk fallback itu.
+  let veinLootQty = 0;
+  let veinLootName = "";
   if (!defended) {
     const haul = await loadHaul(db, p.id);
     const loot = takeFromHaul(haul, PVP_STEAL_PCT);
@@ -2683,13 +2713,30 @@ export async function resolveDueAmbush(
     for (const item of loot) {
       await adjustInventory(db, p.id, item.oreId, -item.qty);
     }
+    const vein = expedition != null && job.veinIndex != null
+      ? expedition.veins[job.veinIndex]
+      : undefined;
+    if (vein && !vein.mined && vein.qty > 0) {
+      veinLootQty = Math.min(vein.qty, ambushVeinLootQty(vein.qty));
+      vein.qty -= veinLootQty;
+      veinLootName = oreNameById(vein.oreId, lang) ?? vein.oreId;
+      if (vein.qty === 0) vein.mined = true;
+      const expJson = JSON.stringify(expedition);
+      p.expedition = expJson;
+      await db
+        .update(schema.player)
+        .set({ expedition: expJson })
+        .where(eq(schema.player.id, p.id));
+    }
     await logActivity(
       db,
       p.id,
       "pvp_ambush",
-      loot.length > 0
-        ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower)
-        : S.logAmbushDefendedLoseEmpty(pirate, npcPower, defPower),
+      veinLootQty > 0
+        ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower, veinLootQty, veinLootName)
+        : loot.length > 0
+          ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower, 0, "")
+          : S.logAmbushDefendedLoseEmpty(pirate, npcPower, defPower),
       null,
     );
     if (loot.length > 0) {
@@ -2746,9 +2793,11 @@ export async function resolveDueAmbush(
   const deadName = dead > 0 ? troopName(troopDef("defense"), lang) : "";
   const text = defended
     ? S.ambushNotifyWin(pirate, npcPower, defPower)
-    : hadLoot
-      ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName)
-      : S.ambushNotifyLoseEmpty(pirate, npcPower, defPower, dead, deadName);
+    : veinLootQty > 0
+      ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName, veinLootQty, veinLootName)
+      : hadLoot
+        ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName, 0, "")
+        : S.ambushNotifyLoseEmpty(pirate, npcPower, defPower, dead, deadName);
   await notifyPlayer(p.telegramId, text, "HTML");
   return true;
 }
@@ -3485,7 +3534,7 @@ export const gameActions = {
       // SINI (otomatis — Perisai melawan sendiri). Klien me-refresh
       // state tiap 5 dtk, jadi serangan muncul ≤5 dtk setelah waktunya.
       if (job) {
-        await resolveDueAmbush(db, p, job, expeditionZone(exp, p.currentZone), lang);
+        await resolveDueAmbush(db, p, job, expeditionZone(exp, p.currentZone), lang, exp);
         // Bila serangan berakhir kalah, bor DIBATALKAN (2026-11-30)
         // — resolveDueAmbush mengosongkan p.job; baca ulang supaya
         // respons ini langsung menunjukkan tidak ada job berjalan.
