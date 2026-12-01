@@ -1,0 +1,22 @@
+-- Migrasi 0019: status pengiriman payout OTOMATIS WD (owner 2026-12-01).
+-- Saat admin menekan "Setujui" di Kendali dan env var
+-- PAYOUT_WALLET_MNEMONIC ter-set, server langsung mengirim USDT
+-- (Jetton TON) dari dompet payout ke alamat pemain — admin tidak lagi
+-- membuka dompet sendiri, menyalin hash, dan menandai dibayar manual.
+--
+-- payout_status: 'idle' = belum dicoba kirim otomatis, 'sending' =
+-- sedang dikirim / terkirim tapi belum terverifikasi on-chain,
+-- 'sent' = terverifikasi + WD paid, 'failed' = kirim gagal (WD tetap
+-- 'approved', bisa kirim ulang). payout_error = pesan error terakhir
+-- (ditampilkan di kartu Kendali). Idempotensi: klaim atomik
+-- pending→approved + 'sending' SEBELUM mengirim; kirim ulang hanya
+-- dari 'idle'/'failed', atau verifikasi-ulang dari 'sending' yang
+-- sudah punya msg hash (tx_ref).
+--
+-- Fail-closed: env var tidak ada → approve berperilaku PERSIS seperti
+-- alur manual lama (kolom tetap 'idle'). Aksi "pay" manual + "reject"
+-- tidak berubah.
+-- HARUS dijalankan di Neon SEBELUM push (updateWithdrawal + getGameState
+-- membaca kolom ini).
+ALTER TABLE wd_requests ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT 'idle';
+ALTER TABLE wd_requests ADD COLUMN IF NOT EXISTS payout_error TEXT;
