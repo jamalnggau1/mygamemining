@@ -119,7 +119,7 @@ function tierSparkle(level: number): TierSparkle {
     default: return { color: "#FBBF24", spots: [[10, 16], [80, 12], [88, 56], [6, 62], [64, 86], [30, 6], [90, 30], [14, 40]], size: 10, dur: 1.7, glowMax: 0.95 };
   }
 }
-function TroopImg({ src, alt, level }: { src: string; alt: string; level: number }) {
+function TroopImg({ src, alt, level, count }: { src: string; alt: string; level: number; count?: number }) {
   const sp = tierSparkle(level);
   return (
     <div className={`relative aspect-square h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 ${tierBox(level)}`}>
@@ -128,6 +128,7 @@ function TroopImg({ src, alt, level }: { src: string; alt: string; level: number
       {sp.spots.map(([x, y], i) => (
         <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: sp.size, height: sp.size, background: sp.color, color: sp.color, "--d": `${sp.dur - 0.12 * i}s`, "--dl": `${0.25 * i}s` } as CSSProperties} />
       ))}
+      {count != null && (<span className="absolute left-1 top-1 z-10 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">×{count}</span>)}
     </div>
   );
 }
@@ -1963,10 +1964,10 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
         <p className="mt-0.5 text-xs text-[var(--dim)]">{d.holder ? `${t("dungeonHolder", { name: d.holder.name })} · ${t("dungeonHolderDefense", { n: d.holder.defenseCount, level: d.holder.defenseLevel })}` : d.guardian.alive ? t("dungeonGuardianAlive", { level: d.guardian.level }) : t("dungeonGuardianEmpty")}</p>
         {mine?.isHolder && (<p className="mt-1 text-xs font-bold text-emerald-300">{t("dungeonYouHold")}</p>)}
       </div>
-      <p className="text-xs text-[var(--dim)]">{t("dungeonPowerHint")}</p>
       {/* Panel Penjaga Gua (2026-11-30): gambar monster di samping kiri,
        *  treatment bos hitam-merah + label Lv + bar HP. Angka
-       *  kekuatan musuh TIDAK ditampilkan (pemain menghitung sendiri). */}
+       *  kekuatan musuh TIDAK ditampilkan, dan rumusnya juga TIDAK
+       *  dibocorkan (2026-12-02: baris hint rumus dihapus — bocor). */}
       <div className={`flex items-center gap-3 rounded-2xl border-2 p-3 ${GUARDIAN_BOX}`}>
         <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-20 w-20 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
         <div className="min-w-0 flex-1">
@@ -2368,10 +2369,12 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
       {troops.map((tr) => (
         <div key={tr.kind} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
           <div className="flex items-start gap-2.5">
-            <TroopImg src={tr.img} alt={tr.name} level={tr.state.level} />
+            <TroopImg src={tr.img} alt={tr.name} level={tr.state.level} count={tr.state.count} />
             <div className="min-w-0 flex-1">
-              <h3 className="inline-flex items-center gap-2 text-sm font-bold"><span className={tr.accent}>{tr.icon}</span> {tr.name}</h3>
-              <p className="mt-1 text-sm font-bold">{t("labOwned", { count: tr.state.count, level: tr.state.level, power: tr.state.power })}</p>
+              <div className="flex items-baseline gap-2">
+                <h3 className="min-w-0 flex-1 truncate text-sm font-bold"><span className={tr.accent}>{tr.icon}</span> {tr.name}</h3>
+                <span className="shrink-0 text-xs text-[var(--dim)]">{t("labTroopLevelPower", { level: tr.state.level, power: tr.state.power })}</span>
+              </div>
               <ExpandableText className="mt-1 text-sm text-[var(--dim)]">{tr.desc}</ExpandableText>
             </div>
           </div>
