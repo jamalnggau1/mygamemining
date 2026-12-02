@@ -88,18 +88,49 @@ function troopImg(kind: "attack" | "defense", level: number): string {
   const arr = TROOP_IMGS[kind];
   return arr[Math.min(5, Math.max(1, level)) - 1]!;
 }
-/** Warna tier per level pasukan (2026-11-30): Lv1 hijau, Lv2 biru,
- *  Lv3 ungu, Lv4 oranye, Lv5 merah — latar/border/glow kotak gambar. */
+/** Warna tier per level pasukan: Lv1 hijau, Lv2 biru, Lv3 ungu,
+ *  Lv4 oranye, Lv5 merah — border + glow kotak gambar. PENTING: tint
+ *  latar TIDAK BOLEH di <img>: gambar drone itu opaque, jadi tint latar
+ *  di sana tidak terlihat dan semua pasukan tampak berlatar biru (bug
+ *  yang dilaporkan owner 2026-12-02). Warna tier yang terlihat ada DI
+ *  DALAM GAMBAR drone itu sendiri (latar gambar per tier, diskusi
+ *  2026-12-02) — kartu pasukan tetap gelap seperti semula. */
 function tierBox(level: number): string {
   switch (Math.min(5, Math.max(1, level))) {
-    case 1: return "border-emerald-400/70 bg-emerald-500/15 shadow-[0_0_14px_rgba(52,211,153,0.30)]";
-    case 2: return "border-sky-400/70 bg-sky-500/15 shadow-[0_0_14px_rgba(56,189,248,0.30)]";
-    case 3: return "border-violet-400/70 bg-violet-500/15 shadow-[0_0_14px_rgba(167,139,250,0.30)]";
-    case 4: return "border-orange-400/70 bg-orange-500/15 shadow-[0_0_14px_rgba(251,146,60,0.30)]";
-    default: return "border-red-400/70 bg-red-500/15 shadow-[0_0_14px_rgba(248,113,113,0.30)]";
+    case 1: return "border-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.30)]";
+    case 2: return "border-sky-400/70 shadow-[0_0_14px_rgba(56,189,248,0.30)]";
+    case 3: return "border-violet-400/70 shadow-[0_0_14px_rgba(167,139,250,0.30)]";
+    case 4: return "border-orange-400/70 shadow-[0_0_14px_rgba(251,146,60,0.30)]";
+    default: return "border-red-400/70 shadow-[0_0_14px_rgba(248,113,113,0.30)]";
   }
 }
-/** Treatment bos untuk Penjaga Gua: latar hitam-merah. */
+/** Kilatan per tier (owner 2026-12-02, disetujui dari pratinjau):
+ *  bintang mengikuti warna tier (bukan putih), makin tinggi tier makin
+ *  banyak, besar, dan cepat kelipnya; Lv5 pakai emas supaya megah.
+ *  Dipakai di kartu Pasukan (gambar 80px). Posisi bintang dalam persen
+ *  supaya skalanya ikut kotak gambar. */
+type TierSparkle = { color: string; spots: Array<[number, number]>; size: number; dur: number; glowMax: number };
+function tierSparkle(level: number): TierSparkle {
+  switch (Math.min(5, Math.max(1, level))) {
+    case 1: return { color: "#A7F3D0", spots: [[10, 16], [80, 12], [68, 86]], size: 7, dur: 2.6, glowMax: 0.65 };
+    case 2: return { color: "#BAE6FD", spots: [[10, 16], [80, 12], [88, 56], [64, 86]], size: 8, dur: 2.3, glowMax: 0.7 };
+    case 3: return { color: "#DDD6FE", spots: [[10, 16], [80, 12], [88, 56], [6, 62], [64, 86]], size: 8, dur: 2.1, glowMax: 0.75 };
+    case 4: return { color: "#FDE68A", spots: [[10, 16], [80, 12], [88, 56], [6, 62], [64, 86], [30, 6]], size: 9, dur: 1.9, glowMax: 0.8 };
+    default: return { color: "#FBBF24", spots: [[10, 16], [80, 12], [88, 56], [6, 62], [64, 86], [30, 6], [90, 30], [14, 40]], size: 10, dur: 1.7, glowMax: 0.95 };
+  }
+}
+function TroopImg({ src, alt, level }: { src: string; alt: string; level: number }) {
+  const sp = tierSparkle(level);
+  return (
+    <div className={`relative aspect-square h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 ${tierBox(level)}`}>
+      <img src={src} alt={alt} className="h-full w-full object-cover" />
+      <div className="tier-glow pointer-events-none absolute inset-0" style={{ background: `radial-gradient(circle at 50% 50%, ${sp.color}66, ${sp.color}00 65%)`, "--gmax": sp.glowMax } as CSSProperties} />
+      {sp.spots.map(([x, y], i) => (
+        <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: sp.size, height: sp.size, background: sp.color, color: sp.color, "--d": `${sp.dur - 0.12 * i}s`, "--dl": `${0.25 * i}s` } as CSSProperties} />
+      ))}
+    </div>
+  );
+}
 const GUARDIAN_BOX = "border-red-500/70 bg-black/50 shadow-[0_0_16px_rgba(239,68,68,0.35)]";
 
 type GameState = ApiResponse<typeof api, "getGameState">;
@@ -2337,7 +2368,7 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
       {troops.map((tr) => (
         <div key={tr.kind} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
           <div className="flex items-start gap-2.5">
-            <img src={tr.img} alt={tr.name} className={`aspect-square h-20 w-20 shrink-0 rounded-xl border-2 object-cover ${tierBox(tr.state.level)}`} />
+            <TroopImg src={tr.img} alt={tr.name} level={tr.state.level} />
             <div className="min-w-0 flex-1">
               <h3 className="inline-flex items-center gap-2 text-sm font-bold"><span className={tr.accent}>{tr.icon}</span> {tr.name}</h3>
               <p className="mt-1 text-sm font-bold">{t("labOwned", { count: tr.state.count, level: tr.state.level, power: tr.state.power })}</p>

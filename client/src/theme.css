@@ -221,6 +221,28 @@
   will-change: transform, filter;
 }
 
+/* Kilatan per tier di gambar pasukan (owner 2026-12-02): bintang
+   4-sisi warna tier yang berkelip + denyut glow radial. Ukuran,
+   jumlah, dan kecepatan diatur per tier di tierSparkle() (App.tsx). */
+@keyframes tier-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1) rotate(25deg); }
+}
+.tier-spark {
+  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+  filter: drop-shadow(0 0 5px currentColor);
+  animation: tier-twinkle var(--d, 2s) ease-in-out infinite;
+  animation-delay: var(--dl, 0s);
+}
+@keyframes tier-glow-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: var(--gmax, 0.7); }
+}
+.tier-glow {
+  mix-blend-mode: screen;
+  animation: tier-glow-pulse 2.4s ease-in-out infinite;
+}
+
 /* Sparks flying off the drill bit */
 @keyframes spark-fly {
   0% { transform: translate(0, 0) scale(1); opacity: 1; }
@@ -409,6 +431,8 @@
   .radar-sweep,
   .drill-working,
   .spark,
+  .tier-spark,
+  .tier-glow,
   .ore-glow,
   .crystal-shine::after,
   .collect-pop,
