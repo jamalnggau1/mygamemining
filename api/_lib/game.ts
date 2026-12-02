@@ -2654,10 +2654,13 @@ export async function findPvpDefender(
   };
 }
 
-/** Lempar dadu pertemuan saat scan selesai (peta 1 = 0%, tidak
- *  pernah). Bila kena, cari lawan sungguhan; bila tidak ada,
- *  lawan adalah Perompak NPC. Penawaran disimpan di baris penyerang.
- *  `rand` bisa di-inject di tes supaya deterministik. */
+/** Pertemuan saat scan selesai (2026-12-02, owner — urutan dibalik):
+ *  cari pemain yang tidak dilindungi DULU, tanpa lempar dadu — bila
+ *  ada, pertemuan langsung terjadi. Bila tidak ada pemain yang
+ *  layak, baru lempar dadu persen (peta 1 = 0%, tidak pernah) —
+ *  kena = Perompak NPC, tidak kena = tidak ada pertemuan.
+ *  Penawaran disimpan di baris penyerang. `rand` bisa di-inject
+ *  di tes supaya deterministik. */
 export async function rollPvpEncounter(
   db: Db,
   attacker: PlayerRow,
@@ -2666,8 +2669,8 @@ export async function rollPvpEncounter(
 ): Promise<PvpEncounter | null> {
   const chance = PVP_ENCOUNTER_CHANCE[zoneIdx] ?? 0;
   if (chance <= 0) return null;
-  if (rand() >= chance) return null;
   const defender = await findPvpDefender(db, attacker.id);
+  if (!defender && rand() >= chance) return null;
   const enc: PvpEncounter = defender
     ? {
         defenderPlayerId: defender.playerId,
@@ -4444,10 +4447,12 @@ export const gameActions = {
           .where(eq(schema.player.id, p.id));
         await logActivity(db, p.id, "scan", S.logScan(localizeExpeditionName(exp.name, lang), exp.veins.length), null);
         await recordCollectLatency(db, p, collectDelayMs, lang);
-        // PvP: scan selesai = peluang bertemu penambang lain (Peta 1
-        // = 0%, tidak pernah; Peta 2–5 = 10/15/20/30%). Pertemuan
-        // adalah kejadian sampingan — tidak menambah progres sektor
-        // (sektor hanya naik di completeExpedition).
+        // PvP: scan selesai = cari pemain yang tidak dilindungi dulu
+        // (tanpa dadu; Peta 1 = 0%, tidak pernah); bila tidak ada,
+        // lempar dadu persen (Peta 2: 20%, Peta 3: 25%, Peta 4: 30%,
+        // Peta 5: 40%) → Perompak NPC. Pertemuan adalah kejadian
+        // sampingan — tidak menambah progres sektor (sektor hanya
+        // naik di completeExpedition).
         const encounter = await rollPvpEncounter(
           db,
           p,
