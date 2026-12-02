@@ -2343,8 +2343,8 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
         </div>
         {overMult > 1 && (<p className="mt-2 text-sm font-bold text-amber-300">{t("hangarOverCap", { mult: overMult })}</p>)}
         <div className="mt-3 flex divide-x divide-[var(--border)] rounded-xl border border-[var(--border)] bg-black/20">
-          <p className="flex flex-1 items-baseline justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold text-[var(--dim)]">{t("labAttackPower")} <span className="font-display text-base text-red-300">{fmt(pvp.attackPower)}</span></p>
-          <p className="flex flex-1 items-baseline justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold text-[var(--dim)]">{t("labDefensePower")} <span className="font-display text-base text-sky-300">{fmt(pvp.defensePower)}</span></p>
+          <p className="flex flex-1 items-baseline justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold text-[var(--dim)]">{t("labAttackPower")} <span className="font-display text-[15px] text-red-300">{fmt(pvp.attackPower)}</span></p>
+          <p className="flex flex-1 items-baseline justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold text-[var(--dim)]">{t("labDefensePower")} <span className="font-display text-[15px] text-sky-300">{fmt(pvp.defensePower)}</span></p>
         </div>
         {shielded && (<p className="mt-2 text-sm font-bold text-emerald-300">{t("labShielded", { date: fmtDate(pvp.shieldUntil!) })}</p>)}
         {attackOnCooldown && (<p className="mt-1 text-sm text-[var(--dim)]">{t("labCooldown", { dur: fmtDur(Math.max(0, Math.floor((new Date(pvp.attackReadyAt!).getTime() - now) / 1000))) })}</p>)}
