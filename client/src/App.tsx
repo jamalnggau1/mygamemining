@@ -132,6 +132,64 @@ function TroopImg({ src, alt, level, count }: { src: string; alt: string; level:
     </div>
   );
 }
+
+/** Keadaan duel PvP yang sedang berjalan (animasi + hasil). */
+type DuelState = {
+  phase: "fighting" | "done";
+  result: { won: boolean; loot: { oreId: string; qty: number }[]; lootKt: number } | null;
+  enc: { defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number };
+  attackLevel: number;
+  attackPower: number;
+};
+
+/** Panel duel PvP (2026-12-02, owner): animasi perkelahian saat
+ *  menekan Serang — dua drone saling menerjang, lalu hasil. */
+function DuelPanel({ duel, onClose }: { duel: DuelState; onClose: () => void }) {
+  const lang = getCurrentLang();
+  const oreName = (oreId: string) => {
+    const m = BOOT_MINERALS.find((x) => x.id === oreId);
+    if (!m) return oreId;
+    return lang === "en" ? m.nameEn : lang === "ru" ? m.nameRu : m.name;
+  };
+  const done = duel.phase === "done" && duel.result != null;
+  const won = done && duel.result!.won;
+  const lost = done && !duel.result!.won;
+  const lootText = duel.result != null && duel.result.loot.length > 0
+    ? duel.result.loot.map((l) => `${l.qty} ${oreName(l.oreId)}`).join(" · ")
+    : null;
+  return (
+    <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
+      <h3 className="inline-flex items-center gap-2 text-sm font-bold text-red-200"><SwordsIcon size={16} /> {t("pvpEncounterTitle")}</h3>
+      <div className="duel-arena mt-2">
+        <div className={`duel-drone duel-atk ${won ? "duel-winner" : lost ? "duel-loser" : ""}`}>
+          <img src={troopImg("attack", duel.attackLevel)} alt="" />
+          <div className="duel-lbl text-red-300">{t("duelAttack", { power: duel.attackPower })}</div>
+        </div>
+        <div className="duel-vs">VS</div>
+        <div className="duel-flash" />
+        <span className="duel-spark" style={{ "--dx": "34px", "--dy": "-30px" } as CSSProperties} />
+        <span className="duel-spark" style={{ "--dx": "-30px", "--dy": "26px" } as CSSProperties} />
+        <span className="duel-spark" style={{ "--dx": "20px", "--dy": "34px" } as CSSProperties} />
+        <div className={`duel-drone duel-def ${lost ? "duel-winner" : won ? "duel-loser" : ""}`}>
+          <img src={troopImg("defense", duel.enc.defenseLevel)} alt="" />
+          <div className="duel-lbl text-sky-300">{t("duelDefense", { power: duel.enc.defensePower })}</div>
+        </div>
+      </div>
+      {done && (
+        <div className="mt-2 text-center">
+          <p className={`text-xl font-black ${won ? "text-amber-300" : "text-red-300"}`}>{won ? t("duelWin") : t("duelLose")}</p>
+          {won
+            ? (lootText
+              ? <p className="mt-1 text-xs">{t("duelLoot", { loot: lootText })}</p>
+              : <p className="mt-1 text-xs">{t("pvpAttackWinEmpty")}</p>)
+            : <p className="mt-1 text-xs">{t("pvpAttackLose")}</p>}
+          <p className="mt-0.5 text-xs text-[var(--dim)]">{t("pvpEncounterPowers", { def: duel.enc.defensePower, atk: duel.attackPower })}</p>
+          <button type="button" onClick={onClose} className="btn-press mt-2 w-full rounded-xl bg-emerald-400 px-3 py-1.5 text-sm font-bold text-black">{t("claimCelebrationClose")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
 const GUARDIAN_BOX = "border-red-500/70 bg-black/50 shadow-[0_0_16px_rgba(239,68,68,0.35)]";
 
 type GameState = ApiResponse<typeof api, "getGameState">;
@@ -872,6 +930,14 @@ export function App() {
   // Pop-up perayaan saat klaim hasil bor berhasil — gambar mineral
   // + jumlahnya tampil besar, karena banner kecil gampang terlewat.
   const [claimCelebration, setClaimCelebration] = useState<{ oreId: string; oreName: string; qty: number; isRare: boolean; hullHit: boolean; repairFeeKt: number } | null>(null);
+  // Duel PvP (2026-12-02, owner): animasi perkelahian saat menekan
+  // Serang — hasil server sudah diputuskan (deterministik), tapi
+  // tampilnya ditunda sampai animasi 3 detik selesai.
+  const DUEL_MS = 3000;
+  const [duel, setDuel] = useState<DuelState | null>(null);
+  const duelTimer = useRef<number | null>(null);
+  const duelActiveRef = useRef(false);
+  useEffect(() => () => { if (duelTimer.current != null) window.clearTimeout(duelTimer.current); }, []);
   const [balanceGlow, setBalanceGlow] = useState(false);
   // True while an AdsGram rewarded ad is playing — the "Tonton Iklan"
   // button stays disabled so a second ad cannot be opened mid-play.
@@ -1172,10 +1238,21 @@ export function App() {
   const pvpAttack = useMutation({
     mutationFn: () => api.pvpAttack({}),
     onSuccess: (r) => {
-      if (!r.ok) { showResult(false, r.error, ""); refresh(); return; }
-      showResult(true, null, r.won ? (r.loot.length > 0 ? t("pvpAttackWin", { kt: fmt(r.lootKt) }) : t("pvpAttackWinEmpty")) : t("pvpAttackLose"));
-      if (r.won && r.loot.length > 0) fireBurst("rare");
-      refresh();
+      if (!r.ok) { duelActiveRef.current = false; setDuel(null); showResult(false, r.error, ""); refresh(); return; }
+      if (!duelActiveRef.current) {
+        // Bukan dari duel (jaga-jaga): tampilkan langsung seperti dulu.
+        showResult(true, null, r.won ? (r.loot.length > 0 ? t("pvpAttackWin", { kt: fmt(r.lootKt) }) : t("pvpAttackWinEmpty")) : t("pvpAttackLose"));
+        if (r.won && r.loot.length > 0) fireBurst("rare");
+        refresh();
+        return;
+      }
+      // Hasil disimpan dulu — baru ditampilkan saat animasi duel selesai.
+      setDuel((d) => (d ? { ...d, result: { won: r.won, loot: r.loot, lootKt: r.lootKt } } : d));
+      duelTimer.current = window.setTimeout(() => {
+        setDuel((d) => (d ? { ...d, phase: "done" } : d));
+        if (r.won && r.loot.length > 0) fireBurst("rare");
+        refresh();
+      }, DUEL_MS);
     },
   });
   const pvpSkip = useMutation({ mutationFn: () => api.pvpSkip({}), onSuccess: (r) => { showResult(r.ok, r.error, t("pvpSkipped")); refresh(); } });
@@ -1220,6 +1297,20 @@ export function App() {
   if (state.error || !state.data) return (<div className="min-h-screen bg-[var(--bg)] text-[var(--text)]"><div aria-hidden="true" className="bg-[var(--bg)] pt-safe" /><main className="mx-auto max-w-3xl px-4 py-16 text-center"><p className="font-display text-xl">{t("connLost")}</p><p className="mt-2 text-sm text-[var(--dim)]">{t("connLostDesc")}</p><p className="mt-2 text-[11px] text-[var(--dim)]">{sessionLabel}</p><button type="button" onClick={() => state.refetch()} className="btn-press mt-4 rounded-xl bg-cyan-500 px-5 py-2 font-bold text-black">{t("retry")}</button></main></div>);
 
   const data = state.data; const p = data.player; const exp = data.expedition; const job = data.job;
+  const startDuel = () => {
+    const enc = data.pvp.encounter;
+    if (!enc || duel != null || pvpAttack.isPending) return;
+    duelActiveRef.current = true;
+    setDuel({
+      phase: "fighting",
+      result: null,
+      enc: { defenderName: enc.defenderName, isNpc: enc.isNpc, defensePower: enc.defensePower, defenseLevel: enc.defenseLevel ?? 1 },
+      attackLevel: data.pvp.troops.attack.level,
+      attackPower: data.pvp.attackPower,
+    });
+    pvpAttack.mutate();
+  };
+  const closeDuel = () => { duelActiveRef.current = false; setDuel(null); };
 
   const pendingCount = data.withdrawals.filter((w) => w.status === "pending").length;
   const approvedCount = data.withdrawals.filter((w) => w.status === "approved").length;
@@ -1463,7 +1554,9 @@ export function App() {
               </div>
             </div>
 
-            {data.pvp.encounter && (
+            {duel ? (
+              <DuelPanel duel={duel} onClose={closeDuel} />
+            ) : data.pvp.encounter && (
               <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
                 <h3 className="inline-flex items-center gap-2 text-sm font-bold text-red-200"><SwordsIcon size={16} /> {t("pvpEncounterTitle")}</h3>
                 <p className="mt-1 text-xs">
@@ -1481,7 +1574,7 @@ export function App() {
                   <p className="mt-1 text-xs font-bold text-amber-300">{t("labCooldown", { dur: fmtDur(Math.max(0, Math.floor((new Date(data.pvp.attackReadyAt).getTime() - Date.now()) / 1000))) })}</p>
                 )}
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => pvpAttack.mutate()} disabled={pvpAttack.isPending || pvpSkip.isPending || (data.pvp.attackReadyAt != null && new Date(data.pvp.attackReadyAt).getTime() > Date.now())} className="btn-press rounded-xl bg-red-500 px-3 py-1 text-xs font-bold text-white disabled:opacity-40">
+                  <button type="button" onClick={startDuel} disabled={pvpAttack.isPending || pvpSkip.isPending || (data.pvp.attackReadyAt != null && new Date(data.pvp.attackReadyAt).getTime() > Date.now())} className="btn-press rounded-xl bg-red-500 px-3 py-1 text-xs font-bold text-white disabled:opacity-40">
                     {t("pvpAttackBtn")}
                   </button>
                   <button type="button" onClick={() => pvpSkip.mutate()} disabled={pvpAttack.isPending || pvpSkip.isPending} className="btn-press rounded-xl border border-[var(--border)] px-3 py-1 text-xs font-bold disabled:opacity-40">

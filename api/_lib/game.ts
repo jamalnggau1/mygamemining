@@ -2365,6 +2365,9 @@ export type PvpEncounter = {
   defenderPlayerId: number | null;
   defenderName: string | null;
   defensePower: number;
+  /** Level Drone Perisai si bertahan — untuk gambar drone di animasi
+   *  duel (2026-12-02). NPC = 1. */
+  defenseLevel: number;
   expiresAt: number;
   zoneIndex: number;
 };
@@ -2380,6 +2383,7 @@ function parseEncounter(raw: string | null): PvpEncounter | null {
       defenderPlayerId: v.defenderPlayerId ?? null,
       defenderName: typeof v.defenderName === "string" ? v.defenderName : null,
       defensePower: v.defensePower,
+      defenseLevel: typeof v.defenseLevel === "number" ? v.defenseLevel : 1,
       expiresAt: v.expiresAt,
       zoneIndex: typeof v.zoneIndex === "number" ? v.zoneIndex : 0,
     };
@@ -2397,12 +2401,14 @@ function toClientEncounter(enc: PvpEncounter): {
   defenderName: string | null;
   isNpc: boolean;
   defensePower: number;
+  defenseLevel: number;
   expiresAt: string;
 } {
   return {
     defenderName: enc.defenderName,
     isNpc: enc.defenderPlayerId === null,
     defensePower: enc.defensePower,
+    defenseLevel: enc.defenseLevel,
     expiresAt: new Date(enc.expiresAt).toISOString(),
   };
 }
@@ -2628,6 +2634,7 @@ export async function findPvpDefender(
   playerId: number;
   username: string | null;
   defensePower: number;
+  defenseLevel: number;
 } | null> {
   const candidates = await db
     .select({ playerId: schema.inventory.playerId })
@@ -2651,6 +2658,7 @@ export async function findPvpDefender(
     playerId: picked,
     username: target.username,
     defensePower: troopPower(troops.defense.count, troops.defense.level),
+    defenseLevel: troops.defense.level,
   };
 }
 
@@ -2676,6 +2684,7 @@ export async function rollPvpEncounter(
         defenderPlayerId: defender.playerId,
         defenderName: defender.username,
         defensePower: defender.defensePower,
+        defenseLevel: defender.defenseLevel,
         expiresAt: Date.now() + PVP_ENCOUNTER_EXPIRY_MS,
         zoneIndex: zoneIdx,
       }
@@ -2683,6 +2692,7 @@ export async function rollPvpEncounter(
         defenderPlayerId: null,
         defenderName: null,
         defensePower: NPC_PIRATE_DEFENSE,
+        defenseLevel: 1,
         expiresAt: Date.now() + PVP_ENCOUNTER_EXPIRY_MS,
         zoneIndex: zoneIdx,
       };
