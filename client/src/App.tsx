@@ -13,7 +13,7 @@ import { ensureMusic, musicEnabled, playClaim, playClick, playCoin, playDrill, p
 import { ExpandableText } from "./ExpandableText";
 import heroImg from "./assets/hero.webp";
 import asteroidImg from "./assets/asteroid.webp";
-import sectorRingsImg from "./assets/sector-rings.webp";
+import heroMissionBgImg from "./assets/hero-mission-bg.webp";
 import oresImg from "./assets/ores.webp";
 import stationImg from "./assets/station.webp";
 import moonImg from "./assets/map-moon.webp";
@@ -95,6 +95,13 @@ function troopImg(kind: "attack" | "defense", level: number): string {
  *  yang dilaporkan owner 2026-12-02). Warna tier yang terlihat ada DI
  *  DALAM GAMBAR drone itu sendiri (latar gambar per tier, diskusi
  *  2026-12-02) — kartu pasukan tetap gelap seperti semula. */
+/** Warna isi baterai Daya Kapal (owner 2026-12-03): hijau kalau daya
+ *  masih banyak (≥50%), kuning di tengah (20–50%), merah kalau tinggal
+ *  sedikit (<20%) — seperti indikator baterai sungguhan. */
+function battFillColor(energy: number, maxEnergy: number): string {
+  const pct = maxEnergy ? energy / maxEnergy : 0;
+  return pct >= 0.5 ? "#34d399" : pct >= 0.2 ? "#fbbf24" : "#f87171";
+}
 function tierBox(level: number): string {
   switch (Math.min(5, Math.max(1, level))) {
     case 1: return "border-emerald-400/70 shadow-[0_0_14px_rgba(52,211,153,0.30)]";
@@ -1457,27 +1464,35 @@ export function App() {
               <button type="button" onClick={() => { setPrevTab(tab); setTab("premium"); }} className="btn-press mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-xs font-bold text-amber-200"><CrownIcon size={13} /> {t("activatePremium")}</button>
             )}
             </div>
-            {/* Zona Posisi Misi — latar cincin (redesain 2026-11-24) */}
+            {/* Zona Posisi Misi — latar cakrawala asteroid (2026-12-03, ganti cincin):
+                gambar bergerak lembut: geser pelan kiri-kanan + bintang berkelip. */}
             <div className="relative overflow-hidden border-t border-white/10 px-3 py-2.5">
-              <img src={sectorRingsImg} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-80" />
+              <img src={heroMissionBgImg} alt="" aria-hidden="true" className="mission-bg-drift absolute inset-0 h-full w-full object-cover opacity-80" />
               <div className="absolute inset-0 bg-[#050810]/50" />
+              <span aria-hidden="true" className="mission-twinkle" style={{ left: "22%", top: "16%" }} />
+              <span aria-hidden="true" className="mission-twinkle" style={{ left: "46%", top: "10%", animationDelay: "0.8s" }} />
+              <span aria-hidden="true" className="mission-twinkle" style={{ left: "70%", top: "20%", animationDelay: "1.6s" }} />
+              <span aria-hidden="true" className="mission-twinkle" style={{ left: "88%", top: "8%", animationDelay: "2.4s" }} />
+              <span aria-hidden="true" className="mission-twinkle" style={{ left: "33%", top: "28%", animationDelay: "1.1s" }} />
             <div className="relative flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-cyan-300">{t("missionPos")}</p>
-                <p className="font-display mt-1 text-xl leading-tight">{t("sector", { n: p.layer })}</p>
-                {p.sectorProgress && (<p className="text-xs text-slate-200">{t("sectorProgress", { current: p.sectorProgress.current, needed: p.sectorProgress.needed, next: p.layer + 1 })}</p>)}
-                <p className="text-sm text-slate-200">{t("kmFromEarth", { km: fmt(p.depthMeters) })}</p>
+                <p className="font-display mt-1 text-[17px] leading-tight">{t("sector", { n: p.layer })}</p>
+                {p.sectorProgress && (<p className="text-[11px] text-slate-200">{t("sectorProgress", { current: p.sectorProgress.current, needed: p.sectorProgress.needed, next: p.layer + 1 })}</p>)}
+                <p className="text-xs text-slate-200">{t("kmFromEarth", { km: fmt(p.depthMeters) })}</p>
                 <div className="mt-2 flex items-center gap-3 border-t border-white/15 pt-2">
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-200" title={t("labAttackPower")}><span className="text-red-300"><SwordsIcon size={14} /></span> {fmt(data.pvp.attackPower)}</span>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-200" title={t("labDefensePower")}><span className="text-sky-300"><ShieldIcon size={14} /></span> {fmt(data.pvp.defensePower)}</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200" title={t("labAttackPower")}><span className="text-red-300"><SwordsIcon size={14} /></span> {fmt(data.pvp.attackPower)}</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200" title={t("labDefensePower")}><span className="text-sky-300"><ShieldIcon size={14} /></span> {fmt(data.pvp.defensePower)}</span>
                 </div>
               </div>
               <div className="w-28 shrink-0 text-right sm:w-32">
                 <p className="inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--dim)]"><ZapIcon size={13} /> {t("shipEnergyLabel")}</p>
-                <p className="text-xl font-bold leading-tight text-white">{p.energy}/{p.maxEnergy}</p>
-                <div className="energy-shimmer ml-auto mt-1 h-2 w-24 overflow-hidden rounded-full bg-black/50" role="progressbar" aria-valuenow={p.energy} aria-valuemin={0} aria-valuemax={p.maxEnergy} aria-label={t("energyAria")}><div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-600 transition-all" style={{ width: `${p.maxEnergy ? (p.energy / p.maxEnergy) * 100 : 0}%` }} /></div>
+                <p className="text-[17px] font-bold leading-tight text-white">{p.energy}/{p.maxEnergy}</p>
+                <div className="ml-auto mt-1 flex justify-end" role="progressbar" aria-valuenow={p.energy} aria-valuemin={0} aria-valuemax={p.maxEnergy} aria-label={t("energyAria")}>
+                  <div className="batt"><div className="batt-body"><div className="batt-fill transition-all" style={{ width: `${p.maxEnergy ? (p.energy / p.maxEnergy) * 100 : 0}%`, background: battFillColor(p.energy, p.maxEnergy), boxShadow: `0 0 8px ${battFillColor(p.energy, p.maxEnergy)}` }} /></div><div className="batt-nub" /></div>
+                </div>
                 <p className="mt-1.5 text-[11px] text-[var(--dim)]">{t("regenLabel")}</p>
-                <p className="text-sm font-bold leading-tight text-amber-300">{t("regenValue", { dur: fmtDur(p.regenSeconds) })}</p>
+                <p className="text-xs font-bold leading-tight text-amber-300">{t("regenValue", { dur: fmtDur(p.regenSeconds) })}</p>
                 {p.energy < p.maxEnergy && (<p className="text-[11px] text-slate-200">{t("fullIn", { dur: fmtDur(p.regenSeconds * (p.maxEnergy - p.energy)) })}</p>)}
               </div>
             </div>
