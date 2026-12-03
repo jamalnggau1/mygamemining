@@ -1415,10 +1415,11 @@ async function notifyPlayer(
   telegramId: number | null,
   text: string,
   parseMode?: "HTML",
+  lang?: Lang,
 ): Promise<void> {
   if (telegramId === null) return;
   try {
-    await sendTelegramMessage({ chatId: telegramId, text, parseMode });
+    await sendTelegramMessage({ chatId: telegramId, text, parseMode, lang });
   } catch {
     // Best-effort: notifikasi gagal tidak boleh mengembalikan WD.
   }
@@ -2442,6 +2443,7 @@ async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
         row.telegramId,
         S.dungeonNotifyPrizeFirst(DUNGEON_PRIZE_FIRST_KT),
         "HTML",
+        lang,
       );
     }
   }
@@ -2478,6 +2480,7 @@ async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
       row.telegramId,
       S.dungeonNotifyPrizeKills(i + 2, dep.kills, prizeKt),
       "HTML",
+      lang,
     );
   }
   // Semua pasukan terdeploy pulang ke camp — minggu baru mulai bersih.
@@ -3348,7 +3351,7 @@ export async function resolveDueAmbush(
       : hadLoot
         ? S.ambushNotifyLose(pirate, lootKt, pirateDmg, defHpPool, dead, deadName, 0, "")
         : S.ambushNotifyLoseEmpty(pirate, pirateDmg, defHpPool, dead, deadName);
-  await notifyPlayer(p.telegramId, text, "HTML");
+  await notifyPlayer(p.telegramId, text, "HTML", lang);
   return true;
 }
 
@@ -6058,7 +6061,7 @@ export const gameActions = {
             ? defStrings.pvpNotifyAttackedLose(attackerLabel, lootKt, attackerPower, defenderPower, dead, defDeadName)
             : defStrings.pvpNotifyAttackedLoseEmpty(attackerLabel, attackerPower, defenderPower, dead, defDeadName)
           : defStrings.pvpNotifyAttackedWin(attackerLabel, attackerPower, defenderPower, dead, defDeadName);
-        await notifyPlayer(defenderRow.telegramId, text, "HTML");
+        await notifyPlayer(defenderRow.telegramId, text, "HTML", defLang);
       }
       return {
         ok: true,
@@ -6377,6 +6380,7 @@ export const gameActions = {
             deadName,
           ),
           "HTML",
+          holderLang,
         );
         return {
           ok: true,
@@ -7467,6 +7471,7 @@ export const gameActions = {
           target.telegramId,
           T.wdNotifyPaid(wd.amountUsdt, txHash),
           "HTML",
+          targetLang,
         );
         // Pengumuman publik ke channel (best-effort juga — gagal
         // posting tidak menggagalkan penandaan dibayar; admin bisa
@@ -7572,6 +7577,7 @@ export const gameActions = {
             target.telegramId,
             T.wdNotifyApproved(wd.amountUsdt),
             "HTML",
+            targetLang,
           );
           return {
             ok: true,
@@ -7757,6 +7763,7 @@ export const gameActions = {
         target.telegramId,
         T.wdNotifyRejected(wd.amountUsdt, wd.amountKt),
         "HTML",
+        targetLang,
       );
       return {
         ok: true,

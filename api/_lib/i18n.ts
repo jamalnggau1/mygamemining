@@ -355,7 +355,13 @@ export interface ServerStrings {
   errPayoutUncertain: string;
   errPayoutNotVerified: string;
   // Pengingat tidak aktif (2026-11-24): sama, per bahasa pemain.
-  nudgeText: (url: string, remainingPct: number) => string;
+  // TANPA tautan di teks (2026-12-03, owner): link hanya ada di
+  // tombol "Mainkan" di bawah pesan, supaya tidak muncul kartu
+  // preview tautan di chat pemain.
+  nudgeText: (remainingPct: number) => string;
+  // Tombol "Mainkan" (web_app) di bawah pesan otomatis — mengikuti
+  // bahasa penerima (2026-12-03, owner).
+  playBtn: string;
   logWdReject: (id: number, kt: number) => string;
   // Referral: hadiah 10 KT yang dibayar ke pengundang saat teman
   // yang diundangnya menyelesaikan ekspedisi pertama.
@@ -652,8 +658,9 @@ const id: ServerStrings = {
     `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Penarikanmu ditolak.</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT ditolak</b>. ${fmtNum(kt, "id")} KT sudah dikembalikan ke saldomu.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.`,
+  playBtn: "Mainkan",
   logWdReject: (id, kt) =>
     `WD #${id} ditolak — ${fmtNum(kt, "id")} KT dikembalikan ke saldo pemain.`,
   logReferralReward: (amount) =>
@@ -978,8 +985,9 @@ const en: ServerStrings = {
     `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Your withdrawal was rejected.</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT was rejected</b>. ${fmtNum(kt, "en")} KT has been returned to your balance.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.`,
+  playBtn: "Play",
   logWdReject: (id, kt) =>
     `WD #${id} rejected — ${fmtNum(kt, "en")} KT refunded to the player's balance.`,
   logReferralReward: (amount) =>
@@ -1304,8 +1312,9 @@ const ru: ServerStrings = {
     `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!${hash ? `\nХеш: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Твой вывод отклонён.</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT отклонён.</b> ${fmtNum(kt, "ru")} KT возвращены на твой баланс.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.`,
+  playBtn: "Играть",
   logWdReject: (id, kt) =>
     `Вывод #${id} отклонён — ${fmtNum(kt, "ru")} KT возвращены на баланс игрока.`,
   logReferralReward: (amount) =>

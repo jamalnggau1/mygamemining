@@ -29,6 +29,7 @@
 //   klien — pemanggil memetakannya ke string i18n generik.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { serverStrings, type Lang } from "./i18n.js";
 
 export const STARS_WEBHOOK_URL =
   "https://mygamemining.vercel.app/api/telegram-webhook";
@@ -198,14 +199,17 @@ export async function createInvoiceLink(
 
 /** Mengirim pesan teks ke satu chat Telegram via Bot API. Dipakai
  *  broadcast Kendali, notifikasi WD, dan pengingat pemain tidak
- *  aktif. Setiap pesan membawa tombol "Mainkan" (web_app) di bawah
- *  teks, supaya pemain langsung bisa membuka game dari pesan itu.
- *  Mengembalikan true bila Telegram menerimanya, false bila
- *  token hilang / jaringan gagal / Telegram menolak (mis. pemain
- *  memblokir bot → 403). TIDAK PERNAH throw: pemanggil (aksi game,
- *  cron) tidak boleh gagal hanya karena satu pesan gagal terkirim. */
+ *  aktif. Setiap pesan membawa tombol web_app di bawah teks, supaya
+ *  pemain langsung bisa membuka game dari pesan itu — label tombol
+ *  mengikuti bahasa penerima (`lang`, default "id"): "Mainkan" /
+ *  "Play" / "Играть" (2026-12-03, owner: link hanya ada di tombol,
+ *  bukan di teks pesan). Mengembalikan true bila Telegram
+ *  menerimanya, false bila token hilang / jaringan gagal / Telegram
+ *  menolak (mis. pemain memblokir bot → 403). TIDAK PERNAH throw:
+ *  pemanggil (aksi game, cron) tidak boleh gagal hanya karena satu
+ *  pesan gagal terkirim. */
 export async function sendTelegramMessage(
-  args: { chatId: number; text: string; parseMode?: "HTML" },
+  args: { chatId: number; text: string; parseMode?: "HTML"; lang?: Lang },
   fetchImpl?: typeof fetch,
 ): Promise<boolean> {
   const r = await callBotApi<true>(
@@ -220,7 +224,12 @@ export async function sendTelegramMessage(
       ...(args.parseMode ? { parse_mode: args.parseMode } : {}),
       reply_markup: {
         inline_keyboard: [
-          [{ text: "Mainkan", web_app: { url: WEB_APP_URL } }],
+          [
+            {
+              text: serverStrings(args.lang ?? "id").playBtn,
+              web_app: { url: WEB_APP_URL },
+            },
+          ],
         ],
       },
     },
