@@ -293,6 +293,15 @@
 }
 .duel-winner img { box-shadow: 0 0 24px rgba(251, 191, 36, 0.9); border: 2px solid #fbbf24; }
 .duel-loser img { opacity: 0.45; filter: grayscale(0.7); transform: rotate(28deg) translateY(12px); animation: none; }
+/* Preview VS di ubin urat terkunci (2026-12-03, owner: tampilan
+ * harus profesional — bukan sebaris teks): dua drone saling
+ * berhadapan dengan VS di tengah, seperti arena duel tapi ringkas. */
+.duel-preview { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.08); }
+.duel-preview-side { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-width: 0; }
+.duel-preview-side img { width: 48px; height: 48px; object-fit: cover; border-radius: 10px; display: block; }
+.duel-preview-cap { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.duel-preview-lbl { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.duel-preview-vs { flex-shrink: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 9999px; background: rgba(255, 255, 255, 0.12); font-size: 11px; font-weight: 900; }
 @keyframes duel-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes duel-lunge-atk {
   0%, 12% { transform: translateX(0); }

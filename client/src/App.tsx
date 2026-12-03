@@ -1628,7 +1628,19 @@ export function App() {
                             </div>
                             {!v.mined && occupier ? (
                               <>
-                                <p className="mt-2 text-xs font-bold">{t("pvpEncounterTroops", { defLevel: occupier.defenseLevel, defCount: occupier.defenseCount, attLevel: data.pvp.troops.attack.level, attCount: data.pvp.troops.attack.count })}</p>
+                                <div className="duel-preview">
+                                  <div className="duel-preview-side">
+                                    <img src={troopImg("defense", occupier.defenseLevel)} alt="" />
+                                    <span className="duel-preview-cap text-sky-300">{t("pvpGuardLabel")}</span>
+                                    <span className="duel-preview-lbl text-sky-200">{t("duelDefenseTroops", { level: occupier.defenseLevel, count: occupier.defenseCount })}</span>
+                                  </div>
+                                  <div className="duel-preview-vs">VS</div>
+                                  <div className="duel-preview-side">
+                                    <img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" />
+                                    <span className="duel-preview-cap text-red-300">{t("pvpYourAttackLabel")}</span>
+                                    <span className="duel-preview-lbl text-red-200">{t("duelAttackTroops", { level: data.pvp.troops.attack.level, count: data.pvp.troops.attack.count })}</span>
+                                  </div>
+                                </div>
                                 {typeof occupier.jobEndsAt === "number" && (<p className="mt-0.5 text-xs font-bold text-red-300">{t("pvpMineEndsIn", { dur: fmtDur(Math.max(0, Math.floor((occupier.jobEndsAt - Date.now()) / 1000))) })}</p>)}
                                 {isShielded(occupier) && (
                                   <p className="mt-0.5 text-xs font-bold text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(occupier.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>
