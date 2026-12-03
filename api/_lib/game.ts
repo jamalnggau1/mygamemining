@@ -1667,11 +1667,9 @@ export const AMBUSH_MARK_MAX_FRAC = 0.4;
 export const AMBUSH_GAP_MIN_FRAC = 0.15;
 export const AMBUSH_GAP_MAX_FRAC = 0.5;
 export const AMBUSH_ATTACK_MAX_FRAC = 0.9;
-// Penawaran pertemuan berlaku 10 menit, atau sampai scan/asteroid/
-// peta berikutnya dimulai (startScan/abandon/travel/complete
-// menghapus penawaran lama).
-export const PVP_ENCOUNTER_EXPIRY_MS = 10 * 60 * 1000;
-// Setelah diserang (menang/kalah), pemain kebal 1 jam.
+// Penawaran pertemuan TIDAK ADA kedaluwarsa lagi (2026-12-03):
+// tetap ada selama pemain masih di asteroid ini — menang serang /
+// pergi / scan / asteroid / peta berikutnya yang menghapusnya.
 export const PVP_SHIELD_MS = 60 * 60 * 1000;
 // Jeda antar serangan penyerang: 30 menit.
 export const PVP_ATTACK_COOLDOWN_MS = 30 * 60 * 1000;
@@ -2360,7 +2358,12 @@ export const NPC_PIRATE_HAUL: Record<string, number> = {
 };
 
 /** Penawaran pertemuan PvP yang tersimpan di player.pvp_encounter
- *  (JSON). defenderPlayerId null = Perompak NPC. */
+ *  (JSON — larik, 0..2 penawaran). defenderPlayerId null = Perompak
+ *  NPC. veinIndex = urat yang DIKUNCI penghuni ini (2026-12-03,
+ *  owner: "menduduki" harus nyata — urat lain tetap bebas dibor);
+ *  null = penawaran lama sebelum rework (tanpa kunci, tetap bisa
+ *  diserang). TIDAK ADA lagi kedaluwarsa 10 menit — tantangan tetap
+ *  ada selama pemain masih di asteroid ini. */
 export type PvpEncounter = {
   defenderPlayerId: number | null;
   defenderName: string | null;
@@ -2368,48 +2371,60 @@ export type PvpEncounter = {
   /** Level Drone Perisai si bertahan — untuk gambar drone di animasi
    *  duel (2026-12-02). NPC = 1. */
   defenseLevel: number;
-  expiresAt: number;
+  veinIndex: number | null;
   zoneIndex: number;
 };
 
-function parseEncounter(raw: string | null): PvpEncounter | null {
-  if (!raw) return null;
+/** Parse penawaran tersimpan — bentuk baru (larik) maupun bentuk
+ *  lama (satu objek, tanpa veinIndex) yang dibungkus jadi larik
+ *  dengan veinIndex null. Bentuk tak dikenal → larik kosong. */
+function parseEncounters(raw: string | null): PvpEncounter[] {
+  if (!raw) return [];
   try {
-    const v = JSON.parse(raw) as Partial<PvpEncounter>;
-    if (typeof v !== "object" || v === null) return null;
-    if (typeof v.defensePower !== "number" || typeof v.expiresAt !== "number") return null;
-    if (v.defenderPlayerId !== null && typeof v.defenderPlayerId !== "number") return null;
-    return {
-      defenderPlayerId: v.defenderPlayerId ?? null,
-      defenderName: typeof v.defenderName === "string" ? v.defenderName : null,
-      defensePower: v.defensePower,
-      defenseLevel: typeof v.defenseLevel === "number" ? v.defenseLevel : 1,
-      expiresAt: v.expiresAt,
-      zoneIndex: typeof v.zoneIndex === "number" ? v.zoneIndex : 0,
-    };
+    const parsed = JSON.parse(raw) as unknown;
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    const out: PvpEncounter[] = [];
+    for (const item of list) {
+      const v = item as Partial<PvpEncounter>;
+      if (typeof v !== "object" || v === null) continue;
+      if (typeof v.defensePower !== "number") continue;
+      if (v.defenderPlayerId !== null && typeof v.defenderPlayerId !== "number") continue;
+      out.push({
+        defenderPlayerId: v.defenderPlayerId ?? null,
+        defenderName: typeof v.defenderName === "string" ? v.defenderName : null,
+        defensePower: v.defensePower,
+        defenseLevel: typeof v.defenseLevel === "number" ? v.defenseLevel : 1,
+        veinIndex: typeof v.veinIndex === "number" ? v.veinIndex : null,
+        zoneIndex: typeof v.zoneIndex === "number" ? v.zoneIndex : 0,
+      });
+    }
+    return out;
   } catch {
-    return null;
+    return [];
   }
 }
 
-function pvpEncounterExpired(enc: PvpEncounter): boolean {
-  return Date.now() >= enc.expiresAt;
-}
-
-/** Bentuk penawaran yang dikirim ke klien (tanpa id internal). */
-function toClientEncounter(enc: PvpEncounter): {
+/** Bentuk penawaran yang dikirim ke klien (tanpa id internal).
+ *  shieldUntil = kapan perisai si bertahan habis (null = tidak
+ *  kebal / NPC) — klien menonaktifkan tombol Serang selama itu. */
+function toClientEncounter(
+  enc: PvpEncounter,
+  shieldUntil: string | null,
+): {
+  veinIndex: number | null;
   defenderName: string | null;
   isNpc: boolean;
   defensePower: number;
   defenseLevel: number;
-  expiresAt: string;
+  shieldUntil: string | null;
 } {
   return {
+    veinIndex: enc.veinIndex,
     defenderName: enc.defenderName,
     isNpc: enc.defenderPlayerId === null,
     defensePower: enc.defensePower,
     defenseLevel: enc.defenseLevel,
-    expiresAt: new Date(enc.expiresAt).toISOString(),
+    shieldUntil,
   };
 }
 
@@ -2627,15 +2642,20 @@ function takeFromHaul(haul: HaulItem[], pct: number): HaulItem[] {
  *  Dipilih acak di antara paling banyak 50 kandidat. Mengembalikan
  *  null bila tidak ada yang layak — pemanggil memakai Perompak NPC
  *  sebagai cadangan. Diekspor untuk tes (deterministik). */
-export async function findPvpDefender(
+/** Cari sampai 2 pemain layak diserang (2026-12-03, owner: kadang
+ *  2 urat ada yang menempati): punya ≥7 unit SATU jenis bijih di
+ *  kargo yang belum dijual, tidak sedang kebal, bukan si penyerang.
+ *  Dipilih acak (maks 50 kandidat), masing-masing hanya sekali. */
+export async function findPvpDefenders(
   db: Db,
   attackerId: number,
+  rand: () => number = Math.random,
 ): Promise<{
   playerId: number;
   username: string | null;
   defensePower: number;
   defenseLevel: number;
-} | null> {
+}[]> {
   const candidates = await db
     .select({ playerId: schema.inventory.playerId })
     .from(schema.inventory)
@@ -2649,58 +2669,90 @@ export async function findPvpDefender(
     )
     .limit(50);
   const ids = [...new Set(candidates.map((c) => c.playerId))];
-  if (ids.length === 0) return null;
-  const picked = ids[Math.floor(Math.random() * ids.length)]!;
-  const target = await loadPlayerRowOrNull(db, picked);
-  if (!target) return null;
-  const troops = await loadTroops(db, picked);
-  return {
-    playerId: picked,
-    username: target.username,
-    defensePower: troopPower(troops.defense.count, troops.defense.level),
-    defenseLevel: troops.defense.level,
-  };
+  if (ids.length === 0) return [];
+  // Acak urutan kandidat (Fisher–Yates dengan rand yang bisa
+  // di-inject di tes), lalu ambil sampai 2.
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+  }
+  const picked = ids.slice(0, 2);
+  const out: {
+    playerId: number;
+    username: string | null;
+    defensePower: number;
+    defenseLevel: number;
+  }[] = [];
+  for (const id of picked) {
+    const target = await loadPlayerRowOrNull(db, id);
+    if (!target) continue;
+    const troops = await loadTroops(db, id);
+    out.push({
+      playerId: id,
+      username: target.username,
+      defensePower: troopPower(troops.defense.count, troops.defense.level),
+      defenseLevel: troops.defense.level,
+    });
+  }
+  return out;
 }
 
-/** Pertemuan saat scan selesai (2026-12-02, owner — urutan dibalik):
- *  cari pemain yang tidak dilindungi DULU, tanpa lempar dadu — bila
- *  ada, pertemuan langsung terjadi. Bila tidak ada pemain yang
- *  layak, baru lempar dadu persen (peta 1 = 0%, tidak pernah) —
- *  kena = Perompak NPC, tidak kena = tidak ada pertemuan.
- *  Penawaran disimpan di baris penyerang. `rand` bisa di-inject
- *  di tes supaya deterministik. */
-export async function rollPvpEncounter(
+/** Pertemuan saat scan selesai (2026-12-03, owner — rework
+ *  "menduduki"): tiap penghuni MENGUNCI 1 urat (urat lain tetap
+ *  bebas dibor). Cari pemain yang tidak dilindungi DULU, tanpa
+ *  lempar dadu — bila ada, sampai 2 pemain langsung jadi penghuni
+ *  (tiap-tiap mengunci 1 urat acak yang berbeda). Bila tidak ada
+ *  pemain yang layak, baru lempar dadu persen (peta 1 = 0%, tidak
+ *  pernah) — kena = Perompak NPC mengunci 1 urat, tidak kena =
+ *  tidak ada pertemuan. TIDAK ADA lagi kedaluwarsa 10 menit:
+ *  penawaran disimpan di baris penyerang dan tetap ada selama
+ *  pemain masih di asteroid ini (menang serang / pergi yang
+ *  menghapusnya). `rand` bisa di-inject di tes supaya
+ *  deterministik. */
+export async function rollPvpEncounters(
   db: Db,
   attacker: PlayerRow,
   zoneIdx: number,
+  veinCount: number,
   rand: () => number = Math.random,
-): Promise<PvpEncounter | null> {
+): Promise<PvpEncounter[]> {
   const chance = PVP_ENCOUNTER_CHANCE[zoneIdx] ?? 0;
-  if (chance <= 0) return null;
-  const defender = await findPvpDefender(db, attacker.id);
-  if (!defender && rand() >= chance) return null;
-  const enc: PvpEncounter = defender
-    ? {
+  if (chance <= 0) return [];
+  const defenders = await findPvpDefenders(db, attacker.id, rand);
+  // Pilih urat yang dikunci — acak, berbeda-beda.
+  const veinPool = Array.from({ length: Math.max(0, veinCount) }, (_, i) => i);
+  for (let i = veinPool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [veinPool[i], veinPool[j]] = [veinPool[j]!, veinPool[i]!];
+  }
+  const encounters: PvpEncounter[] = [];
+  if (defenders.length > 0) {
+    for (let i = 0; i < defenders.length; i++) {
+      const defender = defenders[i]!;
+      encounters.push({
         defenderPlayerId: defender.playerId,
         defenderName: defender.username,
         defensePower: defender.defensePower,
         defenseLevel: defender.defenseLevel,
-        expiresAt: Date.now() + PVP_ENCOUNTER_EXPIRY_MS,
+        veinIndex: veinPool[i] ?? null,
         zoneIndex: zoneIdx,
-      }
-    : {
-        defenderPlayerId: null,
-        defenderName: null,
-        defensePower: NPC_PIRATE_DEFENSE,
-        defenseLevel: 1,
-        expiresAt: Date.now() + PVP_ENCOUNTER_EXPIRY_MS,
-        zoneIndex: zoneIdx,
-      };
+      });
+    }
+  } else if (rand() < chance) {
+    encounters.push({
+      defenderPlayerId: null,
+      defenderName: null,
+      defensePower: NPC_PIRATE_DEFENSE,
+      defenseLevel: 1,
+      veinIndex: veinPool[0] ?? null,
+      zoneIndex: zoneIdx,
+    });
+  }
   await db
     .update(schema.player)
-    .set({ pvpEncounter: JSON.stringify(enc) })
+    .set({ pvpEncounter: JSON.stringify(encounters) })
     .where(eq(schema.player.id, attacker.id));
-  return enc;
+  return encounters;
 }
 
 /** Lempar dadu penyergapan saat bor ditekan (peta 1 = 0%, tidak
@@ -3675,14 +3727,16 @@ export const gameActions = {
           .nullable(),
         shieldUntil: z.string().nullable(),
         attackReadyAt: z.string().nullable(),
-        encounter: z
-          .object({
+        encounters: z.array(
+          z.object({
+            veinIndex: z.number().nullable(),
             defenderName: z.string().nullable(),
             isNpc: z.boolean(),
             defensePower: z.number(),
-            expiresAt: z.string(),
-          })
-          .nullable(),
+            defenseLevel: z.number(),
+            shieldUntil: z.string().nullable(),
+          }),
+        ),
       }),
       // Dungeon Mingguan "Gua Kegelapan" (2026-11-30): jendela buka
       // tiap akhir pekan (Sabtu 00:00 – Minggu 23:59 WITA), penempati
@@ -3856,14 +3910,24 @@ export const gameActions = {
       const wdPaidCount = await countPaidWithdrawals(db, p.id);
       const wdMinKt = wdMinKtForPaidCount(wdPaidCount);
       const adStats = await getAdStats(db, p.id);
-      // PvP: pasukan + penawaran pertemuan (yang kedaluwarsa tidak
-      // dikembalikan — pvpAttack tetap memvalidasi ulang).
+      // PvP: pasukan + penawaran pertemuan (tanpa kedaluwarsa —
+      // tetap ada selama pemain masih di asteroid ini).
       const troops = await loadTroops(db, p.id);
-      const pvpEncounterRaw = parseEncounter(p.pvpEncounter);
-      const pvpEncounter =
-        pvpEncounterRaw && !pvpEncounterExpired(pvpEncounterRaw)
-          ? pvpEncounterRaw
-          : null;
+      const pvpEncountersRaw = parseEncounters(p.pvpEncounter);
+      // Perisai tiap bertahan dibaca dari barisnya sendiri (bisa
+      // berubah sejak penawaran dibuat) — klien menonaktifkan
+      // tombol Serang selama perisai itu masih berlaku.
+      const pvpEncounters = await Promise.all(
+        pvpEncountersRaw.map(async (enc) => {
+          let shieldUntil: string | null = null;
+          if (enc.defenderPlayerId !== null) {
+            const defenderRow = await loadPlayerRowOrNull(db, enc.defenderPlayerId);
+            const until = defenderRow?.pvpShieldUntil;
+            if (until && until.getTime() > Date.now()) shieldUntil = until.toISOString();
+          }
+          return toClientEncounter(enc, shieldUntil);
+        }),
+      );
       // Hangar/Lab: antrean latih + riset + kapasitas camp.
       const pvpTraining = parseTraining(p.training);
       const pvpResearch = parseResearch(p.research);
@@ -4268,7 +4332,7 @@ export const gameActions = {
                   p.pvpLastAttackAt.getTime() + PVP_ATTACK_COOLDOWN_MS,
                 ).toISOString()
               : null,
-          encounter: pvpEncounter ? toClientEncounter(pvpEncounter) : null,
+          encounters: pvpEncounters,
         },
         dungeon: dungeonState,
         adminStats,
@@ -4355,6 +4419,18 @@ export const gameActions = {
       const vein = exp.veins[args.veinIndex];
       if (!vein) return fail(S.errVeinNotFound);
       if (vein.mined) return fail(S.errVeinMined);
+      // Urat terkunci (2026-12-03): penghuni mengunci uratnya —
+      // bor ditolak; urat baru bisa dibor bila penghuni kalah
+      // diserang (dipulangkan) atau pemain pergi dari asteroid.
+      const occupier = parseEncounters(p.pvpEncounter).find(
+        (e) => e.veinIndex === args.veinIndex,
+      );
+      if (occupier) {
+        const occupierLabel =
+          occupier.defenderName ??
+          (occupier.defenderPlayerId === null ? S.pvpPirate : S.pvpUnknownMiner);
+        return fail(S.errVeinOccupied(occupierLabel));
+      }
       const cost = mineEnergyCost(vein, exp);
       if (p.energy < cost)
         return fail(S.errEnergyMine(cost, p.energy));
@@ -4411,16 +4487,17 @@ export const gameActions = {
       hullHit: z.boolean(),
       repairFeeKt: z.number(),
       // PvP: penawaran pertemuan yang muncul saat scan ini selesai
-      // (null bila tidak ada — Peta 1 selalu null, peluang per peta
-      // 0/10/15/20/30%).
-      encounter: z
-        .object({
+      // (larik kosong bila tidak ada — Peta 1 selalu kosong).
+      encounters: z.array(
+        z.object({
+          veinIndex: z.number().nullable(),
           defenderName: z.string().nullable(),
           isNpc: z.boolean(),
           defensePower: z.number(),
-          expiresAt: z.string(),
-        })
-        .nullable(),
+          defenseLevel: z.number(),
+          shieldUntil: z.string().nullable(),
+        }),
+      ),
     }),
     async handler(_args, session) {
       const db = getDb();
@@ -4431,7 +4508,7 @@ export const gameActions = {
       const levels = await loadLevels(db, p.id);
       const fail = (error: string) => ({
         ok: false, error, kind: null as "scan" | "mine" | null, oreId: null as string | null, oreName: null as string | null, qty: 0, isRare: false, allMined: false,
-        jammed: false, hullHit: false, repairFeeKt: 0, encounter: null as { defenderName: string | null; isNpc: boolean; defensePower: number; expiresAt: string } | null,
+        jammed: false, hullHit: false, repairFeeKt: 0, encounters: [] as { veinIndex: number | null; defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number; shieldUntil: string | null }[],
       });
       const exp = parseExpedition(p.expedition);
       if (!exp) return fail(S.errInvalidAsteroid);
@@ -4460,15 +4537,17 @@ export const gameActions = {
         // PvP: scan selesai = cari pemain yang tidak dilindungi dulu
         // (tanpa dadu; Peta 1 = 0%, tidak pernah); bila tidak ada,
         // lempar dadu persen (Peta 2: 20%, Peta 3: 25%, Peta 4: 30%,
-        // Peta 5: 40%) → Perompak NPC. Pertemuan adalah kejadian
-        // sampingan — tidak menambah progres sektor (sektor hanya
-        // naik di completeExpedition).
-        const encounter = await rollPvpEncounter(
+        // Peta 5: 40%) → Perompak NPC. Tiap penghuni MENGUNCI 1 urat
+        // (2026-12-03) — urat lain tetap bebas dibor. Pertemuan
+        // tidak menambah progres sektor (sektor hanya naik di
+        // completeExpedition).
+        const encounters = await rollPvpEncounters(
           db,
           p,
           expeditionZone(exp, p.currentZone),
+          exp.veins.length,
         );
-        return { ok: true, error: null, kind: "scan" as const, oreId: null, oreName: null, qty: 0, isRare: false, allMined: false, jammed: false, hullHit: false, repairFeeKt: 0, encounter: encounter ? toClientEncounter(encounter) : null };
+        return { ok: true, error: null, kind: "scan" as const, oreId: null, oreName: null, qty: 0, isRare: false, allMined: false, jammed: false, hullHit: false, repairFeeKt: 0, encounters: encounters.map((enc) => toClientEncounter(enc, null)) };
       }
 
       // Mining job.
@@ -4501,7 +4580,7 @@ export const gameActions = {
           ok: true, error: null, kind: "mine" as const,
           oreId: vein.oreId, oreName: ore ? oreName(ore, lang) : null, qty: 0,
           isRare: false, allMined: allMinedJam,
-          jammed: true, hullHit: false, repairFeeKt: 0, encounter: null,
+          jammed: true, hullHit: false, repairFeeKt: 0, encounters: [],
         };
       }
 
@@ -4550,7 +4629,7 @@ export const gameActions = {
         jammed: false,
         hullHit: job.hullHit === true,
         repairFeeKt,
-        encounter: null,
+        encounters: [],
       };
     },
   }),
@@ -5135,8 +5214,8 @@ export const gameActions = {
 
   pvpAttack: defineGameAction({
     description:
-      "Attacks the miner from the current PvP encounter offer. DETERMINISTIC: higher power wins, a tie goes to the defender. The winner steals 15% of the loser's unsold ore (per ore type, rounded down); an attacker who loses destroys 10% of their own unsold ore. After the battle the defender is immune for 1 hour and the attacker cannot attack again for 30 minutes. Fighting never advances sector progress.",
-    request: z.object({}),
+      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC: higher power wins, a tie goes to the defender. The winner steals 15% of the loser's unsold ore (per ore type, rounded down); an attacker who loses destroys 10% of their own unsold ore. WIN: the guard is sent home and the vein unlocks. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour and the attacker cannot attack again for 30 minutes. Fighting never advances sector progress.",
+    request: z.object({ veinIndex: z.number().int().min(0).nullable() }),
     response: resultShape.extend({
       won: z.boolean(),
       attackerPower: z.number(),
@@ -5146,7 +5225,7 @@ export const gameActions = {
       loot: z.array(z.object({ oreId: z.string(), qty: z.number() })),
       lootKt: z.number(),
     }),
-    async handler(_args, session) {
+    async handler(args, session) {
       const db = getDb();
       const lang = session.lang;
       const S = serverStrings(lang);
@@ -5156,15 +5235,9 @@ export const gameActions = {
         defenderName: null as string | null, isNpc: false,
         loot: [] as { oreId: string; qty: number }[], lootKt: 0,
       });
-      const enc = parseEncounter(p.pvpEncounter);
+      const encounters = parseEncounters(p.pvpEncounter);
+      const enc = encounters.find((e) => e.veinIndex === args.veinIndex) ?? null;
       if (!enc) return fail(S.errPvpNoEncounter);
-      if (pvpEncounterExpired(enc)) {
-        await db
-          .update(schema.player)
-          .set({ pvpEncounter: null })
-          .where(eq(schema.player.id, p.id));
-        return fail(S.errPvpEncounterExpired);
-      }
       const now = new Date();
       if (
         p.pvpLastAttackAt &&
@@ -5188,9 +5261,11 @@ export const gameActions = {
       if (enc.defenderPlayerId !== null) {
         defenderRow = await loadPlayerRowOrNull(db, enc.defenderPlayerId);
         if (!defenderRow) {
+          // Bertahan sudah tidak ada: hapus HANYA penawaran ini
+          // (urat lain yang terkunci tidak ikut terbuka).
           await db
             .update(schema.player)
-            .set({ pvpEncounter: null })
+            .set({ pvpEncounter: JSON.stringify(encounters.filter((e) => e !== enc)) })
             .where(eq(schema.player.id, p.id));
           return fail(S.errPvpDefenderGone);
         }
@@ -5198,10 +5273,9 @@ export const gameActions = {
           defenderRow.pvpShieldUntil &&
           defenderRow.pvpShieldUntil.getTime() > now.getTime()
         ) {
-          await db
-            .update(schema.player)
-            .set({ pvpEncounter: null })
-            .where(eq(schema.player.id, p.id));
+          // Perisai masih berlaku: serangan ditolak, tapi penawaran
+          // TETAP ADA (urat tetap terkunci) — pemain bisa coba lagi
+          // setelah perisai habis.
           return fail(S.errPvpDefenderShielded);
         }
         const defTroops = await loadTroops(db, defenderRow.id);
@@ -5253,10 +5327,16 @@ export const gameActions = {
       // (bahasa penyerang) — "" bila tidak ada korban.
       const deadName = dead > 0 ? troopName(troopDef(loserKind), lang) : "";
       // Cooldown penyerang + perisai yang diserang mulai dari
-      // sekarang (menang maupun kalah).
+      // sekarang (menang maupun kalah). MENANG: penghuni
+      // dipulangkan — hapus penawaran ini, uratnya terbuka. KALAH:
+      // penghuni tetap menjaga — penawaran tetap ada, urat tetap
+      // terkunci.
+      const remainingEncounters = won
+        ? encounters.filter((e) => e !== enc)
+        : encounters;
       await db
         .update(schema.player)
-        .set({ pvpEncounter: null, pvpLastAttackAt: now })
+        .set({ pvpEncounter: JSON.stringify(remainingEncounters), pvpLastAttackAt: now })
         .where(eq(schema.player.id, p.id));
       if (defenderRow) {
         await db
@@ -5397,22 +5477,6 @@ export const gameActions = {
         loot,
         lootKt,
       };
-    },
-  }),
-
-  pvpSkip: defineGameAction({
-    description:
-      "Skips the current PvP encounter offer (Lewati). The offer simply disappears — skipping never advances sector progress, and neither does fighting.",
-    request: z.object({}),
-    response: resultShape,
-    async handler(_args, session) {
-      const db = getDb();
-      const p = await loadPlayer(db, session);
-      await db
-        .update(schema.player)
-        .set({ pvpEncounter: null })
-        .where(eq(schema.player.id, p.id));
-      return { ok: true, error: null };
     },
   }),
 

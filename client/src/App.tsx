@@ -137,7 +137,7 @@ function TroopImg({ src, alt, level, count }: { src: string; alt: string; level:
 type DuelState = {
   phase: "fighting" | "done";
   result: { won: boolean; loot: { oreId: string; qty: number }[]; lootKt: number } | null;
-  enc: { defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number };
+  enc: { veinIndex: number | null; defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number };
   attackLevel: number;
   attackPower: number;
 };
@@ -1236,7 +1236,7 @@ export function App() {
     onSuccess: (r) => { showResult(r.ok, r.error, r.ok ? t("labResearchCancelled") : null); refresh(); },
   });
   const pvpAttack = useMutation({
-    mutationFn: () => api.pvpAttack({}),
+    mutationFn: (args: { veinIndex: number | null }) => api.pvpAttack(args),
     onSuccess: (r) => {
       if (!r.ok) { duelActiveRef.current = false; setDuel(null); showResult(false, r.error, ""); refresh(); return; }
       if (!duelActiveRef.current) {
@@ -1255,7 +1255,6 @@ export function App() {
       }, DUEL_MS);
     },
   });
-  const pvpSkip = useMutation({ mutationFn: () => api.pvpSkip({}), onSuccess: (r) => { showResult(r.ok, r.error, t("pvpSkipped")); refresh(); } });
   // Dungeon mingguan "Gua Kegelapan" (2026-11-30, owner setuju).
   const dungeonDeploy = useMutation({
     mutationFn: (args: { attack: number; defense: number }) => api.dungeonDeploy(args),
@@ -1297,18 +1296,32 @@ export function App() {
   if (state.error || !state.data) return (<div className="min-h-screen bg-[var(--bg)] text-[var(--text)]"><div aria-hidden="true" className="bg-[var(--bg)] pt-safe" /><main className="mx-auto max-w-3xl px-4 py-16 text-center"><p className="font-display text-xl">{t("connLost")}</p><p className="mt-2 text-sm text-[var(--dim)]">{t("connLostDesc")}</p><p className="mt-2 text-[11px] text-[var(--dim)]">{sessionLabel}</p><button type="button" onClick={() => state.refetch()} className="btn-press mt-4 rounded-xl bg-cyan-500 px-5 py-2 font-bold text-black">{t("retry")}</button></main></div>);
 
   const data = state.data; const p = data.player; const exp = data.expedition; const job = data.job;
-  const startDuel = () => {
-    const enc = data.pvp.encounter;
-    if (!enc || duel != null || pvpAttack.isPending) return;
+  // Penawaran pertemuan — defensif: respons lama/parsial tanpa
+  // `encounters` tidak boleh membuat seluruh game blank (pelajaran
+  // blank screen #1/#2) — perlakukan sebagai tidak ada penawaran.
+  const pvpEncounters = data.pvp.encounters ?? [];
+  // Serang digabung ke urat yang dikunci (2026-12-03, owner:
+  // kartu pertemuan terpisah bikin halaman memanjang) — tidak ada
+  // lagi kartu pertemuan untuk urat terkunci; penawaran lama tanpa
+  // kunci (veinIndex null) tetap pakai kartu ringkas di bawah.
+  const lockedEncounters = pvpEncounters.filter((e) => e.veinIndex != null);
+  const legacyEncounters = pvpEncounters.filter((e) => e.veinIndex == null);
+  const attackCooldown = data.pvp.attackReadyAt != null && new Date(data.pvp.attackReadyAt).getTime() > Date.now();
+  const attackCooldownLine = attackCooldown && (
+    <p className="text-xs font-bold text-amber-300">{t("labCooldown", { dur: fmtDur(Math.max(0, Math.floor((new Date(data.pvp.attackReadyAt!).getTime() - Date.now()) / 1000))) })}</p>
+  );
+  const isShielded = (enc: { shieldUntil: string | null }) => enc.shieldUntil != null && new Date(enc.shieldUntil).getTime() > Date.now();
+  const startDuel = (enc: { veinIndex: number | null; defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number }) => {
+    if (duel != null || pvpAttack.isPending) return;
     duelActiveRef.current = true;
     setDuel({
       phase: "fighting",
       result: null,
-      enc: { defenderName: enc.defenderName, isNpc: enc.isNpc, defensePower: enc.defensePower, defenseLevel: enc.defenseLevel ?? 1 },
+      enc: { veinIndex: enc.veinIndex, defenderName: enc.defenderName, isNpc: enc.isNpc, defensePower: enc.defensePower, defenseLevel: enc.defenseLevel ?? 1 },
       attackLevel: data.pvp.troops.attack.level,
       attackPower: data.pvp.attackPower,
     });
-    pvpAttack.mutate();
+    pvpAttack.mutate({ veinIndex: enc.veinIndex });
   };
   const closeDuel = () => { duelActiveRef.current = false; setDuel(null); };
 
@@ -1499,7 +1512,35 @@ export function App() {
                 {exp.scanned && (<p className="mt-2 text-sm font-bold">{t("veinsMined", { mined: exp.minedCount, count: exp.veinCount })}{exp.allMined ? t("asteroidDone") : ""}</p>)}
 
                 {job ? (
-                  <JobPanel job={job} dualDrill={p.premium.dualDrill} onCollect={() => collect.mutate()} collecting={collect.isPending} onCancel={() => cancelJob.mutate()} cancelling={cancelJob.isPending} onRefresh={refresh} />
+                  <>
+                    <JobPanel job={job} dualDrill={p.premium.dualDrill} onCollect={() => collect.mutate()} collecting={collect.isPending} onCancel={() => cancelJob.mutate()} cancelling={cancelJob.isPending} onRefresh={refresh} />
+                    {lockedEncounters.length > 0 && (
+                      <div className="mt-2.5 space-y-2">
+                        {attackCooldownLine}
+                        {lockedEncounters.map((enc) => {
+                          // Baris ringkas: Serang tetap bisa saat bor
+                          // jalan (server mengizinkan), tanpa kartu
+                          // pertemuan yang memanjangkan halaman.
+                          const vein = exp.veins[enc.veinIndex!];
+                          const shielded = isShielded(enc);
+                          const occupierName = enc.defenderName ?? (enc.isNpc ? t("pvpPirate") : t("pvpUnknownMiner"));
+                          return (
+                            <div key={enc.veinIndex} className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/5 px-2.5 py-2">
+                              <span className="shrink-0 text-red-300"><LockIcon size={14} /></span>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold">{vein?.name ?? ""} · {t("veinOccupied", { name: occupierName })}</p>
+                                <p className="text-[11px] leading-tight text-[var(--dim)]">{t("pvpEncounterPowers", { def: enc.defensePower, atk: data.pvp.attackPower })}</p>
+                                {shielded && (<p className="text-[11px] font-bold leading-tight text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(enc.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>)}
+                              </div>
+                              <button type="button" onClick={() => startDuel(enc)} disabled={pvpAttack.isPending || attackCooldown || shielded} className="btn-press shrink-0 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
+                                {t("pvpAttackBtn")}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 ) : !exp.scanned ? (
                   <div className="mt-3 rounded-xl border border-cyan-500/30 bg-[var(--surface2)] p-3">
                     <h3 className="font-display inline-flex items-center gap-2 text-sm"><span className="text-cyan-300"><TelescopeIcon size={17} /></span> {t("notScannedTitle")}</h3>
@@ -1512,11 +1553,17 @@ export function App() {
                 ) : (
                   <div className="mt-3 space-y-2.5">
                     {exp.anomalyText && (<p className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-200"><span className="mt-0.5 shrink-0"><AlertIcon size={15} /></span> {t("anomalyDetected", { text: exp.anomalyText })}</p>)}
+                    {pvpEncounters.length > 0 && attackCooldownLine}
                     <ul className="space-y-2.5">
                       {exp.veins.map((v) => {
                         const rare = RARE_ORE_IDS.has(v.oreId);
+                        // Urat terkunci (2026-12-03): penghuni
+                        // mengunci uratnya — tidak bisa dibor sampai
+                        // penghuni kalah diserang (dipulangkan).
+                        const occupier = pvpEncounters.find((e) => e.veinIndex === v.index);
+                        const occupierName = occupier ? (occupier.defenderName ?? (occupier.isNpc ? t("pvpPirate") : t("pvpUnknownMiner"))) : null;
                         return (
-                          <li key={v.index} className={`vein-tile rounded-xl border p-2.5 ${v.mined ? "border-[var(--border)] bg-black/30 opacity-70" : "border-cyan-500/25 bg-[var(--surface2)]"}`}>
+                          <li key={v.index} className={`vein-tile rounded-xl border p-2.5 ${v.mined ? "border-[var(--border)] bg-black/30 opacity-70" : occupier ? "border-red-500/40 bg-red-500/5" : "border-cyan-500/25 bg-[var(--surface2)]"}`}>
                             <div className="flex items-start gap-3">
                               <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/20 ${v.mined ? "" : "ore-glow"} ${rare && !v.mined ? "crystal-shine" : ""}`} style={{ backgroundColor: v.color + "33" }}><OreIcon id={v.icon} color={v.color} size={24} fill /></span>
                               <div className="min-w-0 flex-1">
@@ -1527,8 +1574,19 @@ export function App() {
                                 <p className="text-xs text-[var(--dim)]">{t("veinValue", { kt: fmt(v.qty * (data.ores.find((o) => o.id === v.oreId)?.sellPrice ?? 0)) })}</p>
                               </div>
                               {v.mined && (<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300"><CheckIcon size={12} /> {t("veinMined")}</span>)}
+                              {!v.mined && occupier && (<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-500/20 border border-red-500/40 px-2 py-0.5 text-[11px] font-bold text-red-300"><LockIcon size={12} /> {t("veinOccupied", { name: occupierName ?? "" })}</span>)}
                             </div>
-                            {!v.mined && (
+                            {!v.mined && occupier ? (
+                              <>
+                                <p className="mt-2 text-xs font-bold">{t("pvpEncounterPowers", { def: occupier.defensePower, atk: data.pvp.attackPower })}</p>
+                                {isShielded(occupier) && (
+                                  <p className="mt-0.5 text-xs font-bold text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(occupier.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>
+                                )}
+                                <button type="button" onClick={() => startDuel(occupier)} disabled={pvpAttack.isPending || attackCooldown || isShielded(occupier)} className="btn-press mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
+                                  <SwordsIcon size={16} /> {t("pvpAttackBtn")}
+                                </button>
+                              </>
+                            ) : !v.mined && (
                               <button type="button" onClick={() => startMine.mutate(v.index)} disabled={startMine.isPending || p.energy < v.energyCost} aria-label={t("mineAria", { name: v.name, cost: v.energyCost, dur: fmtDur(v.durationSec) })} className="btn-press mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 font-bold text-black disabled:opacity-40">
                                 <DrillIcon size={16} /> {p.energy < v.energyCost ? t("mineNoEnergy", { cost: v.energyCost }) : t("mineBtn", { cost: v.energyCost, dur: fmtDur(v.durationSec) })}
                               </button>
@@ -1556,31 +1614,33 @@ export function App() {
 
             {duel ? (
               <DuelPanel duel={duel} onClose={closeDuel} />
-            ) : data.pvp.encounter && (
-              <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
-                <h3 className="inline-flex items-center gap-2 text-sm font-bold text-red-200"><SwordsIcon size={16} /> {t("pvpEncounterTitle")}</h3>
-                <p className="mt-1 text-xs">
-                  {data.pvp.encounter.isNpc
-                    ? t("pvpEncounterPirate")
-                    : t("pvpEncounterMiner", { name: data.pvp.encounter.defenderName ?? t("pvpUnknownMiner") })}
-                </p>
-                <p className="mt-1 text-xs font-bold">
-                  {t("pvpEncounterPowers", { def: data.pvp.encounter.defensePower, atk: data.pvp.attackPower })}
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--dim)]">
-                  {t("pvpEncounterExpires", { dur: fmtDur(Math.max(0, Math.floor((new Date(data.pvp.encounter.expiresAt).getTime() - Date.now()) / 1000))) })}
-                </p>
-                {data.pvp.attackReadyAt != null && new Date(data.pvp.attackReadyAt).getTime() > Date.now() && (
-                  <p className="mt-1 text-xs font-bold text-amber-300">{t("labCooldown", { dur: fmtDur(Math.max(0, Math.floor((new Date(data.pvp.attackReadyAt).getTime() - Date.now()) / 1000))) })}</p>
-                )}
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={startDuel} disabled={pvpAttack.isPending || pvpSkip.isPending || (data.pvp.attackReadyAt != null && new Date(data.pvp.attackReadyAt).getTime() > Date.now())} className="btn-press rounded-xl bg-red-500 px-3 py-1 text-xs font-bold text-white disabled:opacity-40">
-                    {t("pvpAttackBtn")}
-                  </button>
-                  <button type="button" onClick={() => pvpSkip.mutate()} disabled={pvpAttack.isPending || pvpSkip.isPending} className="btn-press rounded-xl border border-[var(--border)] px-3 py-1 text-xs font-bold disabled:opacity-40">
-                    {t("pvpSkipBtn")}
-                  </button>
-                </div>
+            ) : legacyEncounters.length > 0 && (
+              <div className="space-y-2.5">
+                {attackCooldownLine}
+                {legacyEncounters.map((enc, i) => {
+                  // Hanya penawaran lama tanpa kunci — urat terkunci
+                  // sudah membawa tombol Serang-nya sendiri di ubin.
+                  const shielded = isShielded(enc);
+                  return (
+                    <div key={i} className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
+                      <h3 className="inline-flex items-center gap-2 text-sm font-bold text-red-200"><SwordsIcon size={16} /> {t("pvpEncounterTitle")}</h3>
+                      <p className="mt-1 text-xs">
+                        {enc.isNpc ? t("pvpEncounterPirate") : t("pvpEncounterMiner", { name: enc.defenderName ?? t("pvpUnknownMiner") })}
+                      </p>
+                      <p className="mt-1 text-xs font-bold">
+                        {t("pvpEncounterPowers", { def: enc.defensePower, atk: data.pvp.attackPower })}
+                      </p>
+                      {shielded && (
+                        <p className="mt-1 text-xs font-bold text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(enc.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>
+                      )}
+                      <div className="mt-2">
+                        <button type="button" onClick={() => startDuel(enc)} disabled={pvpAttack.isPending || attackCooldown || shielded} className="btn-press w-full rounded-xl bg-red-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
+                          {t("pvpAttackBtn")}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 

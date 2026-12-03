@@ -223,7 +223,7 @@ export interface ServerStrings {
   errPlayerNotFound: string;
   // PvP (2026-11-22)
   errPvpNoEncounter: string;
-  errPvpEncounterExpired: string;
+  errVeinOccupied: (name: string) => string;
   errPvpAttackCooldown: (seconds: number) => string;
   errPvpDefenderShielded: string;
   errPvpDefenderGone: string;
@@ -495,7 +495,7 @@ const id: ServerStrings = {
   errOrderOwnerNotFound: "Pemain pemilik pesanan tidak ditemukan.",
   errPlayerNotFound: "Pemain tidak ditemukan.",
   errPvpNoEncounter: "Tidak ada penawaran pertemuan PvP — selesaikan scan untuk bertemu penambang lain.",
-  errPvpEncounterExpired: "Penawaran pertemuan ini sudah kedaluwarsa — selesaikan scan baru untuk bertemu lagi.",
+  errVeinOccupied: (name) => `Urat ini sedang diduduki ${name} — kalahkan dulu penghuninya sebelum dibor.`,
   errPvpAttackCooldown: (seconds) =>
     `Serangan berikutnya baru bisa dalam ${fmtDur(seconds, "id")} lagi — jeda 30 menit antar serangan.`,
   errPvpDefenderShielded: "Penambang ini sedang kebal — ia baru saja diserang, coba pemain lain.",
@@ -805,7 +805,7 @@ const en: ServerStrings = {
   errOrderOwnerNotFound: "The player who owns this order was not found.",
   errPlayerNotFound: "Player not found.",
   errPvpNoEncounter: "There is no PvP encounter offer — finish a scan to meet another miner.",
-  errPvpEncounterExpired: "This encounter offer has expired — finish a new scan to meet someone again.",
+  errVeinOccupied: (name) => `This vein is occupied by ${name} — defeat its guard before drilling.`,
   errPvpAttackCooldown: (seconds) =>
     `Your next attack is available in ${fmtDur(seconds, "en")} — there is a 30-minute gap between attacks.`,
   errPvpDefenderShielded: "This miner is currently immune — they were just attacked, try another player.",
@@ -1117,7 +1117,7 @@ const ru: ServerStrings = {
   errOrderOwnerNotFound: "Игрок, которому принадлежит этот заказ, не найден.",
   errPlayerNotFound: "Игрок не найден.",
   errPvpNoEncounter: "Нет предложений PvP-встреч — заверши скан, чтобы встретить другого шахтёра.",
-  errPvpEncounterExpired: "Это предложение встречи истекло — заверши новый скан, чтобы встретить кого-нибудь снова.",
+  errVeinOccupied: (name) => `Эта жила занята: ${name} — сначала победи её стража, потом бури.`,
   errPvpAttackCooldown: (seconds) =>
     `Следующая атака будет доступна через ${fmtDur(seconds, "ru")} — перерыв между атаками 30 минут.`,
   errPvpDefenderShielded: "Этот шахтёр сейчас неуязвим — его только что атаковали, попробуй другого игрока.",
