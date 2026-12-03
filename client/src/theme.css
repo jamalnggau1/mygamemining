@@ -261,6 +261,12 @@
   animation: duel-bob 1.6s ease-in-out infinite;
 }
 .duel-drone .duel-lbl { font-size: 12px; font-weight: 700; margin-top: 6px; }
+/* HP bar duel (2026-12-03, rework statistik): berkurang tiap ronde
+ * mengikuti trace server; transisi halus antar-langkah. */
+.duel-hp { height: 6px; margin-top: 6px; border-radius: 9999px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.duel-hp-fill { display: block; height: 100%; border-radius: 9999px; transition: width 0.3s ease; }
+.duel-hp-atk { background: #f87171; }
+.duel-hp-def { background: #38bdf8; }
 .duel-atk { animation: duel-lunge-atk 3s ease-in-out 1; }
 .duel-def { animation: duel-lunge-def 3s ease-in-out 1; }
 .duel-vs {

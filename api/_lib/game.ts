@@ -1671,8 +1671,6 @@ export const AMBUSH_ATTACK_MAX_FRAC = 0.9;
 // tetap ada selama pemain masih di asteroid ini — menang serang /
 // pergi / scan / asteroid / peta berikutnya yang menghapusnya.
 export const PVP_SHIELD_MS = 60 * 60 * 1000;
-// Jeda antar serangan penyerang: 30 menit.
-export const PVP_ATTACK_COOLDOWN_MS = 30 * 60 * 1000;
 // Pemenang merampas 15% hasil tambang si kalah (per jenis mineral,
 // dibulatkan ke bawah, dipindah sebagai unit bijih).
 export const PVP_STEAL_PCT = 0.15;
@@ -1720,8 +1718,52 @@ export const CAMP_PER_RESEARCH = 5;
 export const RESEARCH_MAX_LEVEL = 5;
 export const TRAIN_BASE_SECONDS = 300; // 5 menit × level drone
 export const RESEARCH_BASE_SECONDS = 10800; // 3 jam × level target (owner 2026-11-26)
-const TROOP_POWER_BASE = 6; // kekuatan per drone: 6 + 4×level
-const TROOP_POWER_PER_LEVEL = 4;
+// --- Statistik pasukan (2026-12-03, owner — rework statistik) -------
+// Tiap drone punya 4 statistik per level (bukan lagi satu angka
+// "kekuatan" = jumlah × (6 + 4×level)):
+//   ATK = damage per tembakan · DEF = mengurangi damage masuk per
+//   drone lawan · HP = daya tahan per drone · SPD = kecepatan
+//   menembak (damage/ronde × SPD/10 + menentukan siapa mukul duluan).
+// Serbu: ATK besar, HP kecil, SPD tinggi. Perisai: DEF besar, HP
+// besar, SPD rendah. Level menaikkan SEMUA statistik — melawan
+// level yang lebih tinggi mati lebih cepat (2026-12-03, owner).
+export type TroopStats = { atk: number; def: number; hp: number; spd: number };
+export const TROOP_STATS: Record<TroopKind, Record<number, TroopStats>> = {
+  attack: {
+    1: { atk: 10, def: 2, hp: 20, spd: 12 },
+    2: { atk: 12, def: 2, hp: 24, spd: 13 },
+    3: { atk: 14, def: 3, hp: 28, spd: 14 },
+    4: { atk: 16, def: 3, hp: 32, spd: 15 },
+    5: { atk: 18, def: 4, hp: 36, spd: 16 },
+  },
+  defense: {
+    1: { atk: 4, def: 6, hp: 40, spd: 8 },
+    2: { atk: 5, def: 8, hp: 48, spd: 8 },
+    3: { atk: 6, def: 10, hp: 56, spd: 9 },
+    4: { atk: 7, def: 12, hp: 64, spd: 9 },
+    5: { atk: 8, def: 14, hp: 72, spd: 10 },
+  },
+};
+
+/** Statistik satu drone pada level tertentu (level dijepit 1..5). */
+export function troopStats(kind: TroopKind, level: number): TroopStats {
+  const table = TROOP_STATS[kind];
+  return table[Math.min(5, Math.max(1, level))] ?? table[1]!;
+}
+
+/** Ringkasan "serang" (tampil di hero/Lab): damage per ronde vs
+ *  lawan tanpa DEF = jumlah × ATK × SPD/10, dibulatkan. */
+export function troopDps(count: number, kind: TroopKind, level: number): number {
+  if (count <= 0) return 0;
+  const s = troopStats(kind, level);
+  return Math.round(count * s.atk * (s.spd / 10));
+}
+
+/** Ringkasan "bertahan" (tampil di hero/Lab): total HP = jumlah × HP. */
+export function troopHpPool(count: number, kind: TroopKind, level: number): number {
+  if (count <= 0) return 0;
+  return count * troopStats(kind, level).hp;
+}
 
 export type TroopKind = "attack" | "defense";
 
@@ -1738,15 +1780,15 @@ export const TROOP_DEFS: TroopDef[] = [
     kind: "attack",
     name: "Drone Serbu",
     nameEn: "Assault Drone",
-    desc: "Drone tempur untuk menyerang penambang lain — kekuatan serangmu adalah jumlah Drone Serbu × kekuatan per drone.",
-    descEn: "Combat drone for attacking other miners — your attack power is your Assault Drone count × power per drone.",
+    desc: "Drone tempur untuk menyerang penambang lain — ATK besar, HP kecil, menembak cepat. Makin tinggi level, makin besar semua statistiknya.",
+    descEn: "Combat drone for attacking other miners — high ATK, low HP, fast firing. Higher levels raise all of its stats.",
   },
   {
     kind: "defense",
     name: "Drone Perisai",
     nameEn: "Shield Drone",
-    desc: "Drone penjaga yang melindungi hasil tambangmu saat diserang — kekuatan bertahanmu adalah jumlah Drone Perisai × kekuatan per drone.",
-    descEn: "Guard drone that protects your ore when attacked — your defense power is your Shield Drone count × power per drone.",
+    desc: "Drone penjaga yang melindungi hasil tambangmu saat diserang — DEF besar, HP besar, menembak lambat. Makin tinggi level, makin besar semua statistiknya.",
+    descEn: "Guard drone that protects your ore when attacked — high DEF, high HP, slow firing. Higher levels raise all of its stats.",
   },
 ];
 
@@ -1837,20 +1879,116 @@ export type PvpResearch = {
   costKt: number;
 };
 
-/** Kekuatan satu jenis pasukan: jumlah drone × (6 + 4×level). */
-export function troopPower(count: number, level: number): number {
-  return count * (TROOP_POWER_BASE + TROOP_POWER_PER_LEVEL * Math.max(1, level));
-}
+/** Ambang mundur: pasukan mundur saat HP tersisa 30% — yang selamat
+ *  pulang ke camp, mundur tetap dihitung KALAH (2026-12-03, owner).
+ *  Damage berhenti di ambang itu (pukulan mematikan justru memicu
+ *  mundur) sehingga di PvP tidak ada yang pulang 0. */
+export const BATTLE_RETREAT_FRAC = 0.3;
 
-/** Korban pasukan yang kalah: 20% ÷ level (Lv1 20%, Lv2 10%,
- *  Lv5 4%), minimal 1 bila punya pasukan — level tinggi lebih
- *  tahan hancur, jadi menaikkan level selalu sepadan. */
-export function pvpCasualties(count: number, level: number): number {
-  if (count <= 0) return 0;
-  return Math.min(
-    count,
-    Math.max(1, Math.floor((count * 0.2) / Math.max(1, level))),
-  );
+export type BattleSideInput = {
+  count: number;
+  kind: TroopKind;
+  level: number;
+  /** Statistik eksplisit (Perompak/Penjaga) — bila ada, tabel dilewati. */
+  stats?: TroopStats;
+  /** HP awal (Penjaga yang sudah berdarah) — default jumlah × HP. */
+  startHp?: number;
+  /** HP maks (Penjaga) — untuk fraksi damage; default = startHp. */
+  maxHp?: number;
+  /** Bila false, pihak ini tidak mundur — bertarung sampai HP 0 (Penjaga Gua). */
+  canRetreat?: boolean;
+  /** Damage khusus (Penjaga): (DEF lawan per drone, fraksi HP saat ini) => damage. */
+  damageFn?: (targetDefPerDrone: number, hpFrac: number) => number;
+};
+
+export type BattleResult = {
+  winner: "a" | "b";
+  rounds: number;
+  aHpLeft: number;
+  bHpLeft: number;
+  aLost: number;
+  bLost: number;
+  /** HP tersisa (fraksi 0..1 dari HP awal) tiap ronde, diawali 1.0 — untuk animasi HP bar di klien. */
+  trace: { a: number; b: number }[];
+};
+
+/** Simulasi pertempuran per ronde, DETERMINISTIK (tanpa acak):
+ *  tiap ronde tiap drone menyerang — damage 1 drone =
+ *  ATK × SPD/10 − DEF 1 drone lawan (minimal 1); pihak yang SPD-nya
+ *  lebih tinggi mukul duluan, seri = pihak "b" (bertahan) duluan.
+ *  Pihak yang HP-nya menyentuh 30% MUNDUR (kalah, tapi yang selamat
+ *  pulang); pihak yang tidak bisa mundur (Penjaga) mati di HP 0.
+ *  Korban kedua sisi = HP yang hilang ÷ HP per drone (dibulatkan ke
+ *  bawah) — pemenang pun berdarah selama lawannya sempat melawan. */
+export function simulateBattle(aIn: BattleSideInput, bIn: BattleSideInput): BattleResult {
+  const mk = (input: BattleSideInput) => {
+    const stats = input.stats ?? troopStats(input.kind, input.level);
+    const startHp = input.startHp ?? input.count * stats.hp;
+    return {
+      ...input,
+      stats,
+      startHp,
+      maxHp: input.maxHp ?? startHp,
+      hp: startHp,
+      threshold: startHp * BATTLE_RETREAT_FRAC,
+    };
+  };
+  const a = mk(aIn);
+  const b = mk(bIn);
+  const trace: { a: number; b: number }[] = [
+    { a: a.startHp > 0 ? 1 : 0, b: b.startHp > 0 ? 1 : 0 },
+  ];
+  const finish = (winner: "a" | "b", rounds: number): BattleResult => {
+    const lost = (s: typeof a) =>
+      s.stats.hp > 0
+        ? Math.min(s.count, Math.max(0, Math.floor((s.startHp - s.hp) / s.stats.hp)))
+        : 0;
+    return {
+      winner,
+      rounds,
+      aHpLeft: a.hp,
+      bHpLeft: b.hp,
+      aLost: lost(a),
+      bLost: lost(b),
+      trace,
+    };
+  };
+  if (a.count <= 0) return finish("b", 0);
+  if (b.count <= 0) return finish("a", 0);
+  const damageOf = (att: typeof a, def: typeof b): number => {
+    if (att.damageFn) return att.damageFn(def.stats.def, att.hp / att.maxHp);
+    return att.count * Math.max(1, att.stats.atk * (att.stats.spd / 10) - def.stats.def);
+  };
+  // Satu pukulan: kurangi HP lawan; kembalikan pemenang ("a"/"b")
+  // bila lawan mundur/mati karenanya, null bila lanjut.
+  const strike = (att: typeof a, def: typeof b): "a" | "b" | null => {
+    def.hp -= damageOf(att, def);
+    if (def.canRetreat !== false) {
+      if (def.hp <= def.threshold) {
+        def.hp = def.threshold;
+        return att === a ? "a" : "b";
+      }
+    } else if (def.hp <= 0) {
+      def.hp = 0;
+      return att === a ? "a" : "b";
+    }
+    return null;
+  };
+  for (let round = 1; round <= 100; round++) {
+    const aFirst = a.stats.spd > b.stats.spd; // seri → b (bertahan) duluan
+    const first = aFirst ? a : b;
+    const second = aFirst ? b : a;
+    let winner = strike(first, second);
+    if (!winner) winner = strike(second, first);
+    trace.push({
+      a: a.startHp > 0 ? a.hp / a.startHp : 0,
+      b: b.startHp > 0 ? b.hp / b.startHp : 0,
+    });
+    if (winner) return finish(winner, round);
+  }
+  // Pengaman (tidak tercapai: damage minimal 1/ronde selalu mengurangi
+  // HP) — pihak dengan HP tersisa lebih besar menang.
+  return finish(a.hp >= b.hp ? "a" : "b", 100);
 }
 
 // --- Dungeon Mingguan "Gua Kegelapan" (2026-11-30) -------------------
@@ -1858,16 +1996,21 @@ export function pvpCasualties(count: number, level: number): number {
 // Minggu 23:59 WITA), king-of-the-hill. Pasukan DUA-DUANYA: Serbu =
 // menyerang (Serbu penantang vs Perisai penempati), Perisai =
 // bertahan. Seri = penempati bertahan (keuntungan kandang, sama
-// seperti PvP). Korban dungeon = 10% + 10% × level pemenang (Lv1
-// 20%, Lv5 60%) — level tinggi membunuh lebih banyak. Kill pemenang
-// += korban. Hadiah: juara 1 (penempati saat penutupan) +500 KT;
-// juara 2–5 = 4 pembunuh terbanyak di luar juara 1, 1 kill = 1 KT.
-// Penjaga Gua (2026-11-30, migrasi 0016): monster NPC kekuatan 50,
-// level 3, hanya bertahan. Dungeon kosong di awal minggu DIJAGA
-// penjaga — deploy tidak langsung menempati; Serbu terdeploy harus
-// mengalahkan penjaga dulu (challenge tanpa holder). Menang →
-// penjaga kalah minggu itu + jadi penempati (tanpa kill); kalah →
-// 40% Serbu gugur, penjaga tetap hidup. Penjaga TIDAK kembali:
+// seperti PvP). Pertarungan memakai simulateBattle (2026-12-03,
+// rework statistik): ronde demi ronde, korban kedua sisi dari HP
+// yang hilang, yang HP-nya menyentuh 30% mundur (yang selamat
+// pulang). Kill pemenang += korban pihak kalah. Hadiah: juara 1
+// (penempati saat penutupan) +500 KT; juara 2–5 = 4 pembunuh
+// terbanyak di luar juara 1, 1 kill = 1 KT.
+// Penjaga Gua (2026-11-30, migrasi 0016): monster NPC, dasar Lv 3,
+// HP maks 100, ATK 40, SPD 14, hanya bertahan, TIDAK mundur —
+// mati di HP 0. Dungeon kosong di awal minggu DIJAGA penjaga —
+// deploy tidak langsung menempati; Serbu terdeploy harus
+// mengalahkan penjaga dulu (challenge tanpa holder). Tiap serangan
+// = satu simulasi penuh: penjaga berdarah (damage penjaga =
+// ceil(ATK × HP/maxHp), makin sekarat makin lemah), penyerang
+// mundur di 30% HP bila tidak membunuhnya. Penjaga mati →
+// penantang menempati (tanpa kill). Penjaga TIDAK kembali:
 // penempati yang menarik semua pasukan meninggalkan gua kosong
 // tanpa penjaga, deploy berikutnya langsung menempati.
 // Settlement MALAS (tanpa cron — CRON_SECRET belum terkonfirmasi):
@@ -1884,11 +2027,15 @@ export const DUNGEON_PRIZE_FIRST_KT = 500;
 /** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
 export const DUNGEON_KILL_KT = 1;
 /** Statistik DASAR Penjaga Gua (monster NPC, hanya bertahan —
- *  tidak pernah menyerang). Power SAAT INI =
- *  ceil(power × HP/maxHp): HP penuh → power, HP 50 → setengah,
- *  HP 1 → 1. Statistik dasar (2026-12-01, revert dari Lv 200 /
- *  HP 150 / power 50): level 3, HP maks 100, power 40. */
+ *  tidak pernah menyerang, tidak pernah mundur). Damage per ronde =
+ *  ceil(ATK × HP/maxHp) sebelum dikurangi DEF lawan: HP penuh →
+ *  ATK, HP 50 → setengah, HP 1 → 1. Statistik dasar (2026-12-01,
+ *  revert dari Lv 200 / HP 150 / power 50): level 3, HP maks 100,
+ *  ATK 40, SPD 14 (cepat — mukul duluan, kecuali Serbu Lv4–5). */
 export const DUNGEON_GUARDIAN_POWER = 40;
+/** SPD Penjaga Gua — lebih cepat dari Serbu Lv1–3 (12–14 seri =
+ *  penjaga duluan), lebih lambat dari Serbu Lv4–5 (15–16). */
+export const DUNGEON_GUARDIAN_SPD = 14;
 /** Level dasar Penjaga Gua: Lv 3. Untuk rumus korban: yang kalah
  *  lawan penjaga kehilangan 10% + 10% × level (Lv 3 → 40%). */
 export const DUNGEON_GUARDIAN_LEVEL = 3;
@@ -1916,8 +2063,10 @@ export const DUNGEON_GUARDIAN_EVOLVE_LEVEL = 1;
 export const DUNGEON_GUARDIAN_EVOLVE_MAX_HP = 25;
 export const DUNGEON_GUARDIAN_EVOLVE_POWER = 5;
 
-/** Kekuatan Penjaga Gua pada HP tertentu — makin sekarat makin
- *  lemah. HP 0 → 0 (sudah mati). */
+/** Damage mentah Penjaga Gua pada HP tertentu, SEBELUM dikurangi
+ *  DEF lawan: ceil(ATK × HP/maxHp), minimal 1 — makin sekarat
+ *  makin lemah (2026-12-01). Dipakai simulateBattle lewat damageFn
+ *  penjaga + untuk angka di log. HP 0 → 0 (sudah mati). */
 export function dungeonGuardianPower(
   hp: number,
   stats: DungeonGuardianStats = DUNGEON_GUARDIAN_BASE_STATS,
@@ -1962,29 +2111,6 @@ export function dungeonWeekStart(nowMs: number): Date {
 export function dungeonWindowOpenAt(nowMs: number): boolean {
   const start = dungeonWeekStart(nowMs).getTime();
   return nowMs >= start && nowMs < start + DUNGEON_WINDOW_MS;
-}
-
-/** Korban dungeon yang kalah: (10% + 10% × level pemenang) dari
- *  jumlah yang kalah, dibulatkan, minimal 1 bila punya pasukan —
- *  Lv1 membunuh 20%, Lv3 40%, Lv5 60%. */
-export function dungeonCasualties(
-  loserCount: number,
-  winnerLevel: number,
-): number {
-  if (loserCount <= 0) return 0;
-  const pct = 0.1 + 0.1 * Math.max(1, winnerLevel);
-  return Math.min(loserCount, Math.max(1, Math.round(loserCount * pct)));
-}
-
-/** Korban dungeon yang MENANG (2026-12-01): pemenang juga berdarah
- *  — 10% dari jumlah pasukan yang dipakainya, dibulatkan, minimal 1
- *  bila punya pasukan. Berlaku di SEMUA pertarungan dungeon (ronde
- *  lawan Penjaga Gua + challenge lawan penempati). Korban pemenang
- *  TIDAK masuk hitungan kill (kill tetap = korban pihak kalah yang
- *  dibuat pemenang). */
-export function dungeonWinnerCasualties(winnerCount: number): number {
-  if (winnerCount <= 0) return 0;
-  return Math.min(winnerCount, Math.max(1, Math.round(winnerCount * 0.1)));
 }
 
 export type DungeonDeployment = {
@@ -2343,13 +2469,15 @@ async function settleDungeonWeeks(db: Db, nowMs: number): Promise<void> {
 // Perompak NPC — lawan cadangan bila tidak ada pemain lain yang
 // layak diserang (jumlah pemain masih sedikit). Kekuatan bertahan
 // 9: satu Drone Serbu level 1 (kekuatan 10) sudah bisa menang —
-// perompak adalah lawan pemula, bukan tembok.
-export const NPC_PIRATE_DEFENSE = 9;
+// Perompak NPC (2026-12-03, rework statistik): 1 × Drone Perisai
+// Lv1 (ATK 4, DEF 6, HP 40, SPD 8) — perompak adalah lawan pemula,
+// bukan tembok. Pemain dengan 2+ Serbu Lv1 selalu menang tanpa korban.
+export const NPC_PIRATE_TROOPS = { count: 1, level: 1 } as const;
 // Harta Perompak (tetap): 15% per jenis, dibulatkan ke bawah →
 // 3 Regolith + 2 Kondrit + 1 Besi-Nikel + 0 Kobalt ≈ 0,3 KT.
 // Rampasan NPC adalah satu-satunya KT yang PvP "ciptakan" — faucet
-// kecil, dibatasi cooldown serangan 30 menit + peluang pertemuan
-// ≤30% (dan NPC hanya muncul bila tidak ada pemain layak diserang).
+// kecil, dibatasi peluang pertemuan ≤30% (dan NPC hanya muncul bila
+// tidak ada pemain layak diserang).
 export const NPC_PIRATE_HAUL: Record<string, number> = {
   regolith: 20,
   kondrit: 14,
@@ -2367,7 +2495,10 @@ export const NPC_PIRATE_HAUL: Record<string, number> = {
 export type PvpEncounter = {
   defenderPlayerId: number | null;
   defenderName: string | null;
-  defensePower: number;
+  /** Jumlah Drone Perisai si bertahan (2026-12-03, rework statistik
+   *  — klien menampilkan jumlah + level, bukan lagi angka kekuatan;
+   *  power hanya terlihat pemiliknya sendiri). NPC = 1. */
+  defenseCount: number;
   /** Level Drone Perisai si bertahan — untuk gambar drone di animasi
    *  duel (2026-12-02). NPC = 1. */
   defenseLevel: number;
@@ -2385,14 +2516,18 @@ function parseEncounters(raw: string | null): PvpEncounter[] {
     const list = Array.isArray(parsed) ? parsed : [parsed];
     const out: PvpEncounter[] = [];
     for (const item of list) {
-      const v = item as Partial<PvpEncounter>;
+      const v = item as Partial<PvpEncounter> & { defensePower?: number };
       if (typeof v !== "object" || v === null) continue;
-      if (typeof v.defensePower !== "number") continue;
+      // Bentuk baru punya defenseCount; bentuk lama (sebelum rework
+      // statistik 2026-12-03) hanya punya defensePower — jumlahnya
+      // tidak tersimpan, pakai 1 (penawaran lama berumur pendek:
+      // hilang saat pemain pergi/menang).
+      if (typeof v.defenseCount !== "number" && typeof v.defensePower !== "number") continue;
       if (v.defenderPlayerId !== null && typeof v.defenderPlayerId !== "number") continue;
       out.push({
         defenderPlayerId: v.defenderPlayerId ?? null,
         defenderName: typeof v.defenderName === "string" ? v.defenderName : null,
-        defensePower: v.defensePower,
+        defenseCount: typeof v.defenseCount === "number" ? v.defenseCount : 1,
         defenseLevel: typeof v.defenseLevel === "number" ? v.defenseLevel : 1,
         veinIndex: typeof v.veinIndex === "number" ? v.veinIndex : null,
         zoneIndex: typeof v.zoneIndex === "number" ? v.zoneIndex : 0,
@@ -2414,7 +2549,7 @@ function toClientEncounter(
   veinIndex: number | null;
   defenderName: string | null;
   isNpc: boolean;
-  defensePower: number;
+  defenseCount: number;
   defenseLevel: number;
   shieldUntil: string | null;
 } {
@@ -2422,7 +2557,7 @@ function toClientEncounter(
     veinIndex: enc.veinIndex,
     defenderName: enc.defenderName,
     isNpc: enc.defenderPlayerId === null,
-    defensePower: enc.defensePower,
+    defenseCount: enc.defenseCount,
     defenseLevel: enc.defenseLevel,
     shieldUntil,
   };
@@ -2653,7 +2788,7 @@ export async function findPvpDefenders(
 ): Promise<{
   playerId: number;
   username: string | null;
-  defensePower: number;
+  defenseCount: number;
   defenseLevel: number;
 }[]> {
   const candidates = await db
@@ -2680,7 +2815,7 @@ export async function findPvpDefenders(
   const out: {
     playerId: number;
     username: string | null;
-    defensePower: number;
+    defenseCount: number;
     defenseLevel: number;
   }[] = [];
   for (const id of picked) {
@@ -2690,7 +2825,7 @@ export async function findPvpDefenders(
     out.push({
       playerId: id,
       username: target.username,
-      defensePower: troopPower(troops.defense.count, troops.defense.level),
+      defenseCount: troops.defense.count,
       defenseLevel: troops.defense.level,
     });
   }
@@ -2732,7 +2867,7 @@ export async function rollPvpEncounters(
       encounters.push({
         defenderPlayerId: defender.playerId,
         defenderName: defender.username,
-        defensePower: defender.defensePower,
+        defenseCount: defender.defenseCount,
         defenseLevel: defender.defenseLevel,
         veinIndex: veinPool[i] ?? null,
         zoneIndex: zoneIdx,
@@ -2742,8 +2877,8 @@ export async function rollPvpEncounters(
     encounters.push({
       defenderPlayerId: null,
       defenderName: null,
-      defensePower: NPC_PIRATE_DEFENSE,
-      defenseLevel: 1,
+      defenseCount: NPC_PIRATE_TROOPS.count,
+      defenseLevel: NPC_PIRATE_TROOPS.level,
       veinIndex: veinPool[0] ?? null,
       zoneIndex: zoneIdx,
     });
@@ -2847,29 +2982,36 @@ export async function resolveDueAmbush(
   if (now < job.ambushAt) return false;
   const npcPower = npcAmbushAttackPower(zoneIdx);
   const troops = await loadTroops(db, p.id);
-  const defPower = troopPower(troops.defense.count, troops.defense.level);
-  // Deterministik seperti PvP: lebih besar menang, seri = bertahan menang.
-  const defended = defPower >= npcPower;
+  // Penyergapan = simulasi pertempuran (2026-12-03, rework statistik):
+  // Perompak (ATK = npcPower, HP = 2×ATK, SPD 10) vs Drone Perisai.
+  // Perisai menang bila Perompak mundur duluan; kalah bila Perisainya
+  // yang mundur. Pemenang pun bisa berdarah (korban dari HP).
+  const shieldStats = troopStats("defense", troops.defense.level);
+  const battle = simulateBattle(
+    { count: 1, kind: "attack", level: 1, stats: { atk: npcPower, def: 0, hp: npcPower * 2, spd: 10 } },
+    { count: troops.defense.count, kind: "defense", level: troops.defense.level },
+  );
+  const defended = battle.winner === "b";
+  // Angka di log/notifikasi: damage Perompak per ronde (vs DEF Perisai)
+  // vs total HP Perisai.
+  const pirateDmg = Math.max(1, npcPower - shieldStats.def);
+  const defHpPool = troopHpPool(troops.defense.count, "defense", troops.defense.level);
   const pirate = S.pvpPirate;
   // Perisai 1 jam untuk yang diserang, menang maupun kalah.
   const shieldUntil = new Date(now + PVP_SHIELD_MS);
-  // Korban (bila kalah): Drone Perisai gugur 20%÷level, minimal 1.
-  let dead = 0;
-  let deadLeft = troops.defense.count;
-  if (!defended) {
-    dead = pvpCasualties(troops.defense.count, troops.defense.level);
-    if (dead > 0) {
-      deadLeft = troops.defense.count - dead;
-      await db
-        .update(schema.pvpTroops)
-        .set({ count: deadLeft })
-        .where(
-          and(
-            eq(schema.pvpTroops.playerId, p.id),
-            eq(schema.pvpTroops.kind, "defense"),
-          ),
-        );
-    }
+  // Korban Drone Perisai (menang maupun kalah — dari HP yang hilang).
+  let dead = battle.bLost;
+  let deadLeft = troops.defense.count - dead;
+  if (dead > 0) {
+    await db
+      .update(schema.pvpTroops)
+      .set({ count: deadLeft })
+      .where(
+        and(
+          eq(schema.pvpTroops.playerId, p.id),
+          eq(schema.pvpTroops.kind, "defense"),
+        ),
+      );
   }
   let lootKt = 0;
   let hadLoot = false;
@@ -2912,10 +3054,10 @@ export async function resolveDueAmbush(
       p.id,
       "pvp_ambush",
       veinLootQty > 0
-        ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower, veinLootQty, veinLootName)
+        ? S.logAmbushDefendedLose(pirate, lootKt, pirateDmg, defHpPool, veinLootQty, veinLootName)
         : loot.length > 0
-          ? S.logAmbushDefendedLose(pirate, lootKt, npcPower, defPower, 0, "")
-          : S.logAmbushDefendedLoseEmpty(pirate, npcPower, defPower),
+          ? S.logAmbushDefendedLose(pirate, lootKt, pirateDmg, defHpPool, 0, "")
+          : S.logAmbushDefendedLoseEmpty(pirate, pirateDmg, defHpPool),
       null,
     );
     if (loot.length > 0) {
@@ -2926,7 +3068,7 @@ export async function resolveDueAmbush(
       db,
       p.id,
       "pvp_ambush",
-      S.logAmbushDefendedWin(pirate, npcPower, defPower),
+      S.logAmbushDefendedWin(pirate, pirateDmg, defHpPool),
       null,
     );
   }
@@ -2971,12 +3113,12 @@ export async function resolveDueAmbush(
   // 1 jam membatasi notifikasi ke paling banyak 1 per jam.
   const deadName = dead > 0 ? troopName(troopDef("defense"), lang) : "";
   const text = defended
-    ? S.ambushNotifyWin(pirate, npcPower, defPower)
+    ? S.ambushNotifyWin(pirate, pirateDmg, defHpPool)
     : veinLootQty > 0
-      ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName, veinLootQty, veinLootName)
+      ? S.ambushNotifyLose(pirate, lootKt, pirateDmg, defHpPool, dead, deadName, veinLootQty, veinLootName)
       : hadLoot
-        ? S.ambushNotifyLose(pirate, lootKt, npcPower, defPower, dead, deadName, 0, "")
-        : S.ambushNotifyLoseEmpty(pirate, npcPower, defPower, dead, deadName);
+        ? S.ambushNotifyLose(pirate, lootKt, pirateDmg, defHpPool, dead, deadName, 0, "")
+        : S.ambushNotifyLoseEmpty(pirate, pirateDmg, defHpPool, dead, deadName);
   await notifyPlayer(p.telegramId, text, "HTML");
   return true;
 }
@@ -3678,7 +3820,20 @@ export const gameActions = {
           attack: z.object({
             count: z.number(),
             level: z.number(),
-            power: z.number(),
+            stats: z.object({
+              atk: z.number(),
+              def: z.number(),
+              hp: z.number(),
+              spd: z.number(),
+            }),
+            nextStats: z
+              .object({
+                atk: z.number(),
+                def: z.number(),
+                hp: z.number(),
+                spd: z.number(),
+              })
+              .nullable(),
             trainCost: z.number(),
             trainDurationSec: z.number(),
             maxCount: z.number(),
@@ -3687,7 +3842,20 @@ export const gameActions = {
           defense: z.object({
             count: z.number(),
             level: z.number(),
-            power: z.number(),
+            stats: z.object({
+              atk: z.number(),
+              def: z.number(),
+              hp: z.number(),
+              spd: z.number(),
+            }),
+            nextStats: z
+              .object({
+                atk: z.number(),
+                def: z.number(),
+                hp: z.number(),
+                spd: z.number(),
+              })
+              .nullable(),
             trainCost: z.number(),
             trainDurationSec: z.number(),
             maxCount: z.number(),
@@ -3726,13 +3894,12 @@ export const gameActions = {
           })
           .nullable(),
         shieldUntil: z.string().nullable(),
-        attackReadyAt: z.string().nullable(),
         encounters: z.array(
           z.object({
             veinIndex: z.number().nullable(),
             defenderName: z.string().nullable(),
             isNpc: z.boolean(),
-            defensePower: z.number(),
+            defenseCount: z.number(),
             defenseLevel: z.number(),
             shieldUntil: z.string().nullable(),
           }),
@@ -4033,7 +4200,7 @@ export const gameActions = {
                 dungeonNames.get(dungeonHolderDep.playerId) ?? "Pemain",
               // Angka kekuatan MUSUH disembunyikan (2026-11-30) —
               // yang dikirim: jumlah + level, pemain menghitung
-              // sendiri (kekuatan = jumlah × (6 + 4 × level)).
+              // sendiri dari statistik (ATK/DEF/HP/KEC per level).
               attackCount: dungeonHolderDep.attack,
               attackLevel: dungeonHolderTroops?.attack.level ?? 1,
               defenseCount: dungeonHolderDep.defense,
@@ -4046,12 +4213,14 @@ export const gameActions = {
               defense: dungeonMyDep.defense,
               kills: dungeonMyDep.kills,
               isHolder: dungeonMyDep.isHolder,
-              attackPower: troopPower(
+              attackPower: troopDps(
                 dungeonMyDep.attack,
+                "attack",
                 troops.attack.level,
               ),
-              defensePower: troopPower(
+              defensePower: troopHpPool(
                 dungeonMyDep.defense,
+                "defense",
                 troops.defense.level,
               ),
             }
@@ -4278,13 +4447,19 @@ export const gameActions = {
           createdAt: a.createdAt.toISOString(),
         })),
         pvp: {
-          attackPower: troopPower(troops.attack.count, troops.attack.level),
-          defensePower: troopPower(troops.defense.count, troops.defense.level),
+          // Ringkasan (2026-12-03, rework statistik): serang = damage
+          // per ronde (vs DEF 0), bertahan = total HP.
+          attackPower: troopDps(troops.attack.count, "attack", troops.attack.level),
+          defensePower: troopHpPool(troops.defense.count, "defense", troops.defense.level),
           troops: {
             attack: {
               count: troops.attack.count,
               level: troops.attack.level,
-              power: troopPower(troops.attack.count, troops.attack.level),
+              stats: troopStats("attack", troops.attack.level),
+              nextStats:
+                troops.attack.level >= TROOP_MAX_LEVEL
+                  ? null
+                  : troopStats("attack", troops.attack.level + 1),
               trainCost: trainCostKt(pvpUsed, pvpCapacity, troops.attack.level),
               trainDurationSec: trainDurationSec(
                 troops.attack.level,
@@ -4297,7 +4472,11 @@ export const gameActions = {
             defense: {
               count: troops.defense.count,
               level: troops.defense.level,
-              power: troopPower(troops.defense.count, troops.defense.level),
+              stats: troopStats("defense", troops.defense.level),
+              nextStats:
+                troops.defense.level >= TROOP_MAX_LEVEL
+                  ? null
+                  : troopStats("defense", troops.defense.level + 1),
               trainCost: trainCostKt(pvpUsed, pvpCapacity, troops.defense.level),
               trainDurationSec: trainDurationSec(
                 troops.defense.level,
@@ -4325,13 +4504,6 @@ export const gameActions = {
           training: pvpTraining ? toClientTraining(pvpTraining) : null,
           research: pvpResearch ? toClientResearch(pvpResearch) : null,
           shieldUntil: p.pvpShieldUntil ? p.pvpShieldUntil.toISOString() : null,
-          attackReadyAt:
-            p.pvpLastAttackAt &&
-            p.pvpLastAttackAt.getTime() + PVP_ATTACK_COOLDOWN_MS > now
-              ? new Date(
-                  p.pvpLastAttackAt.getTime() + PVP_ATTACK_COOLDOWN_MS,
-                ).toISOString()
-              : null,
           encounters: pvpEncounters,
         },
         dungeon: dungeonState,
@@ -4493,7 +4665,7 @@ export const gameActions = {
           veinIndex: z.number().nullable(),
           defenderName: z.string().nullable(),
           isNpc: z.boolean(),
-          defensePower: z.number(),
+          defenseCount: z.number(),
           defenseLevel: z.number(),
           shieldUntil: z.string().nullable(),
         }),
@@ -4508,7 +4680,7 @@ export const gameActions = {
       const levels = await loadLevels(db, p.id);
       const fail = (error: string) => ({
         ok: false, error, kind: null as "scan" | "mine" | null, oreId: null as string | null, oreName: null as string | null, qty: 0, isRare: false, allMined: false,
-        jammed: false, hullHit: false, repairFeeKt: 0, encounters: [] as { veinIndex: number | null; defenderName: string | null; isNpc: boolean; defensePower: number; defenseLevel: number; shieldUntil: string | null }[],
+        jammed: false, hullHit: false, repairFeeKt: 0, encounters: [] as { veinIndex: number | null; defenderName: string | null; isNpc: boolean; defenseCount: number; defenseLevel: number; shieldUntil: string | null }[],
       });
       const exp = parseExpedition(p.expedition);
       if (!exp) return fail(S.errInvalidAsteroid);
@@ -4828,7 +5000,12 @@ export const gameActions = {
       kind: z.enum(["attack", "defense"]).nullable(),
       count: z.number(),
       level: z.number(),
-      power: z.number(),
+      stats: z.object({
+        atk: z.number(),
+        def: z.number(),
+        hp: z.number(),
+        spd: z.number(),
+      }),
       ktBalance: z.number(),
     }),
     async handler(_args, session) {
@@ -4842,7 +5019,7 @@ export const gameActions = {
         kind: null as TroopKind | null,
         count: 0,
         level: 1,
-        power: 0,
+        stats: { atk: 0, def: 0, hp: 0, spd: 0 },
         ktBalance: p.ktBalance,
       });
       const training = parseTraining(p.training);
@@ -4886,7 +5063,7 @@ export const gameActions = {
         kind: training.kind,
         count: newCount,
         level: cur.level,
-        power: troopPower(newCount, cur.level),
+        stats: troopStats(training.kind, cur.level),
         ktBalance: p.ktBalance,
       };
     },
@@ -5214,7 +5391,7 @@ export const gameActions = {
 
   pvpAttack: defineGameAction({
     description:
-      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC: higher power wins, a tie goes to the defender. The winner steals 15% of the loser's unsold ore (per ore type, rounded down); an attacker who loses destroys 10% of their own unsold ore. WIN: the guard is sent home and the vein unlocks. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour and the attacker cannot attack again for 30 minutes. Fighting never advances sector progress.",
+      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC round-by-round battle (2026-12-03, troop stats): each round every drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender. A side whose HP reaches 30% retreats (loses, but survivors go home); the winner also loses troops from HP lost. The winner steals 15% of the loser's unsold ore (per ore type, rounded down); an attacker who loses destroys 10% of their own unsold ore. WIN: the guard is sent home and the vein unlocks. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour. Fighting never advances sector progress.",
     request: z.object({ veinIndex: z.number().int().min(0).nullable() }),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5224,6 +5401,15 @@ export const gameActions = {
       isNpc: z.boolean(),
       loot: z.array(z.object({ oreId: z.string(), qty: z.number() })),
       lootKt: z.number(),
+      battle: z
+        .object({
+          rounds: z.number(),
+          attHp: z.array(z.number()),
+          defHp: z.array(z.number()),
+          attLost: z.number(),
+          defLost: z.number(),
+        })
+        .nullable(),
     }),
     async handler(args, session) {
       const db = getDb();
@@ -5234,30 +5420,29 @@ export const gameActions = {
         ok: false, error, won: false, attackerPower: 0, defenderPower: 0,
         defenderName: null as string | null, isNpc: false,
         loot: [] as { oreId: string; qty: number }[], lootKt: 0,
+        battle: null as {
+          rounds: number;
+          attHp: number[];
+          defHp: number[];
+          attLost: number;
+          defLost: number;
+        } | null,
       });
       const encounters = parseEncounters(p.pvpEncounter);
       const enc = encounters.find((e) => e.veinIndex === args.veinIndex) ?? null;
       if (!enc) return fail(S.errPvpNoEncounter);
       const now = new Date();
-      if (
-        p.pvpLastAttackAt &&
-        p.pvpLastAttackAt.getTime() + PVP_ATTACK_COOLDOWN_MS > now.getTime()
-      ) {
-        const remainingSec = Math.ceil(
-          (p.pvpLastAttackAt.getTime() + PVP_ATTACK_COOLDOWN_MS - now.getTime()) / 1000,
-        );
-        return fail(S.errPvpAttackCooldown(remainingSec));
-      }
-      // Kekuatan penyerang dari pasukannya sendiri (saat ini).
+      // Pasukan penyerang saat ini + pasukan bertahan lawan DIHITUNG
+      // ULANG dari pasukannya saat ini (bisa berubah sejak penawaran
+      // dibuat); untuk NPC nilainya tetap (1 × Perisai Lv1).
       const myTroops = await loadTroops(db, p.id);
-      const attackerPower = troopPower(myTroops.attack.count, myTroops.attack.level);
-      // Kekuatan bertahan lawan DIHITUNG ULANG dari pasukannya saat
-      // ini (bisa berubah sejak penawaran dibuat); untuk NPC
-      // nilainya tetap.
-      let defenderPower = enc.defensePower;
       let defenderName = enc.defenderName;
       let defenderRow: PlayerRow | null = null;
       let defenderHaul: HaulItem[] = [];
+      let defTroops: { count: number; level: number } = {
+        count: NPC_PIRATE_TROOPS.count,
+        level: NPC_PIRATE_TROOPS.level,
+      };
       if (enc.defenderPlayerId !== null) {
         defenderRow = await loadPlayerRowOrNull(db, enc.defenderPlayerId);
         if (!defenderRow) {
@@ -5278,8 +5463,7 @@ export const gameActions = {
           // setelah perisai habis.
           return fail(S.errPvpDefenderShielded);
         }
-        const defTroops = await loadTroops(db, defenderRow.id);
-        defenderPower = troopPower(defTroops.defense.count, defTroops.defense.level);
+        defTroops = (await loadTroops(db, defenderRow.id)).defense;
         defenderName = defenderRow.username;
         defenderHaul = await loadHaul(db, defenderRow.id);
       } else {
@@ -5291,52 +5475,75 @@ export const gameActions = {
       const isNpc = enc.defenderPlayerId === null;
       const defenderLabel = isNpc ? S.pvpPirate : (defenderName ?? S.pvpUnknownMiner);
       const attackerLabel = p.username ?? S.pvpUnknownMiner;
-      // Pertempuran DETERMINISTIK: kekuatan lebih besar menang; seri
-      // = bertahan menang (keuntungan kandang). Tanpa acak.
-      const won = attackerPower > defenderPower;
-      // Korban pasukan (2026-11-25): yang kalah kehilangan sebagian
-      // drone jenis yang dipakainya — makin tinggi level, makin
-      // sedikit yang gugur (20% ÷ level, minimal 1). NPC tidak
-      // punya pasukan, jadi tidak ada korban di pihaknya. Dihitung
-      // DI SINI (sebelum entri log pertempuran) supaya angka korban
-      // bisa ditulis di entri si pemenang juga (2026-11-28: detail
-      // log PvP); entri "gugur" si kalah sendiri tetap ditulis di
-      // bawah, dalam bahasa si kalah.
+      // Pertempuran per ronde, DETERMINISTIK (2026-12-03, rework
+      // statistik — tanpa acak): Serbu penyerang vs Perisai bertahan.
+      const battle = simulateBattle(
+        { count: myTroops.attack.count, kind: "attack", level: myTroops.attack.level },
+        { count: defTroops.count, kind: "defense", level: defTroops.level },
+      );
+      const won = battle.winner === "a";
+      // Angka di log/notifikasi/audit: damage penyerang per ronde (vs
+      // DEF Perisai lawan) vs total HP Perisai lawan.
+      const attStats = troopStats("attack", myTroops.attack.level);
+      const defStats = troopStats("defense", defTroops.level);
+      const attackerPower = Math.round(
+        myTroops.attack.count *
+          Math.max(1, attStats.atk * (attStats.spd / 10) - defStats.def),
+      );
+      const defenderPower = defTroops.count * defStats.hp;
+      // Korban KEDUA sisi dari HP yang hilang (2026-12-03, rework
+      // statistik): pemenang pun berdarah. NPC tidak punya pasukan,
+      // jadi tidak ada korban di pihaknya. Dihitung DI SINI (sebelum
+      // entri log pertempuran) supaya angka korban bisa ditulis di
+      // entri si pemenang juga (2026-11-28: detail log PvP); entri
+      // "gugur" masing-masing pihak ditulis di bawah, dalam bahasa
+      // masing-masing.
+      const attLost = battle.aLost;
+      const defLost = isNpc ? 0 : battle.bLost;
+      const attLeft = myTroops.attack.count - attLost;
+      const defLeft = defTroops.count - defLost;
+      if (attLost > 0) {
+        await db
+          .update(schema.pvpTroops)
+          .set({ count: attLeft })
+          .where(
+            and(
+              eq(schema.pvpTroops.playerId, p.id),
+              eq(schema.pvpTroops.kind, "attack"),
+            ),
+          );
+      }
+      if (defLost > 0 && defenderRow) {
+        await db
+          .update(schema.pvpTroops)
+          .set({ count: defLeft })
+          .where(
+            and(
+              eq(schema.pvpTroops.playerId, defenderRow.id),
+              eq(schema.pvpTroops.kind, "defense"),
+            ),
+          );
+      }
+      // `dead`/`deadLeft` = korban si KALAH (dipakai log pertempuran,
+      // entri "gugur", dan notifikasi — semuanya menulis korban pihak
+      // yang kalah dari sudut pandang penulisnya).
       const loserId = won ? defenderRow?.id ?? null : p.id;
       const loserKind: TroopKind = won ? "defense" : "attack";
-      let dead = 0;
-      let deadLeft = 0;
-      if (loserId !== null) {
-        const loserTroops = await loadTroops(db, loserId);
-        const cur = loserTroops[loserKind];
-        dead = pvpCasualties(cur.count, cur.level);
-        if (dead > 0) {
-          deadLeft = cur.count - dead;
-          await db
-            .update(schema.pvpTroops)
-            .set({ count: deadLeft })
-            .where(
-              and(
-                eq(schema.pvpTroops.playerId, loserId),
-                eq(schema.pvpTroops.kind, loserKind),
-              ),
-            );
-        }
-      }
+      const dead = won ? defLost : attLost;
+      const deadLeft = won ? defLeft : attLeft;
       // Nama pasukan yang gugur, dalam bahasa entri log pertempuran
       // (bahasa penyerang) — "" bila tidak ada korban.
       const deadName = dead > 0 ? troopName(troopDef(loserKind), lang) : "";
-      // Cooldown penyerang + perisai yang diserang mulai dari
-      // sekarang (menang maupun kalah). MENANG: penghuni
-      // dipulangkan — hapus penawaran ini, uratnya terbuka. KALAH:
-      // penghuni tetap menjaga — penawaran tetap ada, urat tetap
-      // terkunci.
+      // Perisai yang diserang mulai dari sekarang (menang maupun
+      // kalah). MENANG: penghuni dipulangkan — hapus penawaran ini,
+      // uratnya terbuka. KALAH: penghuni tetap menjaga — penawaran
+      // tetap ada, urat tetap terkunci.
       const remainingEncounters = won
         ? encounters.filter((e) => e !== enc)
         : encounters;
       await db
         .update(schema.player)
-        .set({ pvpEncounter: JSON.stringify(remainingEncounters), pvpLastAttackAt: now })
+        .set({ pvpEncounter: JSON.stringify(remainingEncounters) })
         .where(eq(schema.player.id, p.id));
       if (defenderRow) {
         await db
@@ -5416,8 +5623,8 @@ export const gameActions = {
           );
         }
       }
-      // Entri "gugur" si kalah (dihitung di atas) — ditulis dalam
-      // bahasa si kalah.
+      // Entri "gugur" kedua pihak (dihitung di atas) — ditulis dalam
+      // bahasa masing-masing. Pemenang pun berdarah (2026-12-03).
       if (dead > 0 && loserId !== null) {
         const loserLang = won
           ? normalizeLang(defenderRow?.language ?? "id")
@@ -5430,6 +5637,26 @@ export const gameActions = {
             dead,
             troopName(troopDef(loserKind), loserLang),
             deadLeft,
+          ),
+          null,
+        );
+      }
+      const winnerLost = won ? attLost : defLost;
+      const winnerLeft = won ? attLeft : defLeft;
+      const winnerId = won ? p.id : defenderRow?.id ?? null;
+      const winnerKind: TroopKind = won ? "attack" : "defense";
+      if (winnerLost > 0 && winnerId !== null) {
+        const winnerLang = won
+          ? lang
+          : normalizeLang(defenderRow?.language ?? "id");
+        await logActivity(
+          db,
+          winnerId,
+          won ? "pvp_attack" : "pvp_defend",
+          serverStrings(winnerLang).logPvpTroopsLost(
+            winnerLost,
+            troopName(troopDef(winnerKind), winnerLang),
+            winnerLeft,
           ),
           null,
         );
@@ -5476,6 +5703,13 @@ export const gameActions = {
         isNpc,
         loot,
         lootKt,
+        battle: {
+          rounds: battle.rounds,
+          attHp: battle.trace.map((t) => t.a),
+          defHp: battle.trace.map((t) => t.b),
+          attLost,
+          defLost,
+        },
       };
     },
   }),
@@ -5570,7 +5804,7 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (base Lv 3, HP 100, power 40, defense only — the Guardian EVOLVES: each week it is defeated, next week's Guardian is level +1, max HP +25, power +5, with no cap) — every attack deals damage equal to the attacker's Attack power, win or lose, and the Guardian bleeds: its current power is ceil(power × HP/maxHp), so the more wounded it is the weaker it gets. Winning a round (attack power > Guardian's current power) also costs the winner 10% of their Attack Drones (min 1) — both sides bleed; losing a round costs 10% + 10% × Guardian level of the attacking Attack Drones (Lv 3 → 40%), the survivors return to camp. HP 0 kills the Guardian and the challenger occupies the cave for the week (even with 0 Attack Drones left — the next challenger with any Attack power takes it at once). Deterministic — higher power wins a round, a tie goes to the defender. The loser of a holder fight takes dungeon casualties (10% + 10% × winner level, min 1) and the winner's kills grow by that count only (the winner's own 10% casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones in a deterministic round-by-round battle (2026-12-03, troop stats) — each drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender; a side whose HP reaches 30% retreats (loses, survivors go home); the winner also loses troops from HP lost. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (base Lv 3, HP 100, ATK 40, SPD 14, defense only, never retreats — the Guardian EVOLVES: each week it is defeated, next week's Guardian is level +1, max HP +25, ATK +5, with no cap) — every attack is one full battle: the Guardian bleeds (its damage per round is ceil(ATK × HP/maxHp), so the more wounded it is the weaker it gets) and the attacker retreats at 30% HP if it cannot kill it. HP 0 kills the Guardian and the challenger occupies the cave for the week. The winner's kills grow by the loser's casualties only (the winner's own casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5612,43 +5846,52 @@ export const gameActions = {
       const holder = deps.find((d) => d.isHolder) ?? null;
       if (!holder) {
         // Tidak ada penempati — lawannya Penjaga Gua (monster NPC,
-        // dasar Lv 3, HP 100, power 40, hanya bertahan; berevolusi
-        // tiap minggu yang dikalahkan). Tiap serangan memberi damage
-        // = kekuatan Serbu penyerang — menang atau kalah, penjaga
-        // tetap berdarah. Menang ronde (serang > power penjaga saat
-        // ini) = pemenang juga kehilangan 10% Serbu (min 1); kalah
-        // ronde = korban 10% + 10% × level penjaga (Lv 3 → 40%),
-        // sisanya pulang ke camp. Power penjaga saat ini =
-        // ceil(power × HP/maxHp) — makin sekarat makin lemah. HP 0
-        // → penjaga mati → penantang menempati (walau Serbunya habis
-        // karena 10% itu). Penjaga sudah kalah minggu ini → tidak
-        // ada yang bisa diserang ("kirim pasukan dulu").
+        // dasar Lv 3, HP 100, ATK 40, SPD 14, hanya bertahan, TIDAK
+        // mundur; berevolusi tiap minggu yang dikalahkan). Satu
+        // serangan = satu simulasi penuh: penjaga berdarah (damage
+        // per ronde = ceil(ATK × HP/maxHp), makin sekarat makin
+        // lemah), penyerang mundur di 30% HP bila tidak membunuhnya.
+        // HP 0 → penjaga mati → penantang menempati. Penjaga sudah
+        // kalah minggu ini → tidak ada yang bisa diserang ("kirim
+        // pasukan dulu").
         const g = await loadDungeonGuardian(db, weekStart);
         if (g.defeated) return fail(S.errDungeonNoHolder);
         const myTroops = await loadTroops(db, p.id);
-        const attackerPower = troopPower(mine.attack, myTroops.attack.level);
-        const defenderPower = dungeonGuardianPower(g.hp, g);
-        const damage = attackerPower;
-        const hpAfter = Math.max(0, g.hp - damage);
-        const won = attackerPower > defenderPower; // seri = penjaga bertahan
+        const attStats = troopStats("attack", myTroops.attack.level);
         const defenderName = S.dungeonGuardianName;
-        // Pemenang juga berdarah (2026-12-01): 10% Serbu penyerang
-        // gugur tiap ronde menang — penjaga TIDAK kehilangan pasukan
-        // (ia kehilangan HP, bukan kill). Kalah ronde = korban
-        // 10% + 10% × level penjaga; sisanya pulang ke camp.
-        const winnerDead = won ? dungeonWinnerCasualties(mine.attack) : 0;
-        const dead = won
-          ? 0
-          : dungeonCasualties(mine.attack, g.level);
-        if (won) mine.attack -= winnerDead;
-        else {
+        // Angka di log: damage penyerang per ronde (vs DEF penjaga 0)
+        // vs damage mentah penjaga per ronde (sebelum DEF).
+        const attackerPower = Math.round(
+          mine.attack * attStats.atk * (attStats.spd / 10),
+        );
+        const defenderPower = dungeonGuardianPower(g.hp, g);
+        const battle = simulateBattle(
+          { count: mine.attack, kind: "attack", level: myTroops.attack.level },
+          {
+            count: 1,
+            kind: "defense",
+            level: g.level,
+            stats: { atk: g.power, def: 0, hp: g.maxHp, spd: DUNGEON_GUARDIAN_SPD },
+            startHp: g.hp,
+            maxHp: g.maxHp,
+            canRetreat: false,
+            damageFn: (def, frac) => Math.max(1, Math.ceil(g.power * frac) - def),
+          },
+        );
+        const won = battle.winner === "a"; // penjaga mati
+        const hpAfter = Math.max(0, Math.round(battle.bHpLeft));
+        const damage = g.hp - hpAfter;
+        const dead = battle.aLost; // korban Serbu penyerang
+        if (won) {
+          mine.attack -= dead;
+        } else {
           const attackLeft = mine.attack - dead;
           if (attackLeft > 0)
             await adjustCampTroops(db, p.id, "attack", attackLeft);
           mine.attack = 0;
         }
         await saveDungeonGuardian(db, weekStart, hpAfter);
-        if (hpAfter <= 0) mine.isHolder = true; // TETAP menempati walau Serbu habis (0 pasukan)
+        if (hpAfter <= 0) mine.isHolder = true;
         await saveDungeonDeployment(db, mine);
         if (hpAfter <= 0) {
           // Penjaga mati — penantang menempati (tanpa kill).
@@ -5660,28 +5903,13 @@ export const gameActions = {
               attackerPower,
               defenderPower,
               damage,
-              winnerDead,
-            ),
-            null,
-          );
-        } else if (won) {
-          // Ronde menang tapi penjaga masih hidup — berdarah, belum menempati.
-          await logActivity(
-            db,
-            p.id,
-            "dungeon_guardian",
-            S.logDungeonGuardianHit(
-              damage,
-              hpAfter,
-              g.maxHp,
-              attackerPower,
-              defenderPower,
-              winnerDead,
+              dead,
             ),
             null,
           );
         } else {
-          // Kalah ronde: semua Serbu gugur, penjaga tetap berdarah.
+          // Mundur: penjaga berdarah tapi masih hidup, Serbu yang
+          // selamat pulang ke camp.
           await logActivity(
             db,
             p.id,
@@ -5717,31 +5945,36 @@ export const gameActions = {
       if (!holderRow) return fail(S.errDungeonNoHolder);
       const myTroops = await loadTroops(db, p.id);
       const holderTroops = await loadTroops(db, holder.playerId);
-      const attackerPower = troopPower(mine.attack, myTroops.attack.level);
-      const defenderPower = troopPower(
-        holder.defense,
-        holderTroops.defense.level,
+      // Simulasi per ronde (2026-12-03, rework statistik): Serbu
+      // penantang vs Perisai penempati.
+      const battle = simulateBattle(
+        { count: mine.attack, kind: "attack", level: myTroops.attack.level },
+        { count: holder.defense, kind: "defense", level: holderTroops.defense.level },
       );
-      const won = attackerPower > defenderPower; // seri = penempati bertahan
+      const won = battle.winner === "a";
+      const attStats = troopStats("attack", myTroops.attack.level);
+      const defStats = troopStats("defense", holderTroops.defense.level);
+      const attackerPower = Math.round(
+        mine.attack *
+          Math.max(1, attStats.atk * (attStats.spd / 10) - defStats.def),
+      );
+      const defenderPower = holder.defense * defStats.hp;
       const defenderName = referralDisplayName(holderRow);
       const attackerLabel = referralDisplayName(p);
       if (won) {
-        // Korban di Perisai penempati: 10% + 10% × level Serbu-ku.
-        const dead = dungeonCasualties(
-          holder.defense,
-          myTroops.attack.level,
-        );
+        // Korban Perisai penempati (dari HP); yang selamat pulang ke
+        // camp; Serbu penempati TETAP terdeploy di arena (bisa
+        // langsung serang balik).
+        const dead = battle.bLost;
         const defenseLeft = holder.defense - dead;
-        // Perisai yang tersisa pulang ke camp; Serbu penempati TETAP
-        // terdeploy di arena (bisa langsung serang balik).
         if (defenseLeft > 0)
           await adjustCampTroops(db, holder.playerId, "defense", defenseLeft);
         holder.defense = 0;
         holder.isHolder = false;
         await saveDungeonDeployment(db, holder);
-        // Pemenang juga berdarah (2026-12-01): 10% Serbu-ku gugur —
-        // TIDAK masuk hitungan kill (kill = korban Perisai saja).
-        const winnerDead = dungeonWinnerCasualties(mine.attack);
+        // Pemenang juga berdarah (dari HP) — TIDAK masuk hitungan
+        // kill (kill = korban Perisai saja).
+        const winnerDead = battle.aLost;
         mine.attack -= winnerDead;
         mine.kills += dead;
         mine.isHolder = true;
@@ -5792,24 +6025,20 @@ export const gameActions = {
           guardianHp: null,
         };
       }
-      // Kalah: korban di Serbu-ku (10% + 10% × level Perisai
-      // penempati); sisanya pulang ke camp. Perisai-ku (bila ada)
-      // tetap terdeploy. Kill penempati bertambah (korban Serbu-ku
-      // saja — 10% Perisai penempati TIDAK dihitung kill).
-      const dead = dungeonCasualties(
-        mine.attack,
-        holderTroops.defense.level,
-      );
+      // Kalah: korban di Serbu-ku (dari HP); sisanya pulang ke camp.
+      // Perisai-ku (bila ada) tetap terdeploy. Kill penempati
+      // bertambah (korban Serbu-ku saja — korban Perisai penempati
+      // TIDAK dihitung kill).
+      const dead = battle.aLost;
       const attackLeft = mine.attack - dead;
       if (attackLeft > 0)
         await adjustCampTroops(db, p.id, "attack", attackLeft);
       mine.attack = 0;
       await saveDungeonDeployment(db, mine);
       holder.kills += dead;
-      // Pemenang juga berdarah (2026-12-01): 10% Perisai penempati
-      // gugur — penempati TETAP menempati walau Perisainya habis
-      // (0 defense).
-      holder.defense -= dungeonWinnerCasualties(holder.defense);
+      // Pemenang juga berdarah (dari HP) — penempati TETAP menempati
+      // walau Perisainya habis (0 defense).
+      holder.defense -= battle.bLost;
       await saveDungeonDeployment(db, holder);
       return {
         ok: true,
