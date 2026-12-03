@@ -370,6 +370,7 @@ import {
 } from "./gram-price.js";
 import {
   PayoutNotVerifiedError,
+  buildWdTransferComment,
   executePayout,
   getPayoutTransport,
   isAutoPayoutEnabled,
@@ -1347,6 +1348,23 @@ async function countPaidWithdrawals(db: Db, playerId: number): Promise<number> {
         eq(schema.wdRequests.playerId, playerId),
       ),
     );
+  return rows.length;
+}
+
+/** Jumlah SEMUA WD terbayar (semua pemain) — prediksi nomor urut #N
+ *  untuk komentar transfer ("@astra_mining_bot withdraw #N", owner
+ *  2026-12-03). Dihitung SEBELUM kirim, jadi WD ini sendiri belum
+ *  terhitung: nomornya = jumlah terbayar + 1. Nomor RESMI tetap yang
+ *  dihitung announceWdPaidToChannel dari urutan pembayaran setelah
+ *  markPaid; keduanya sama selama approve berjalan berurutan (satu
+ *  admin mengetuk di Kendali — dua approve yang benar-benar bersamaan
+ *  bisa memprediksi nomor yang sama, komentarnya saja yang duplikat,
+ *  uang + pengumuman tetap benar). */
+async function countAllPaidWithdrawals(db: Db): Promise<number> {
+  const rows = await db
+    .select({ id: schema.wdRequests.id })
+    .from(schema.wdRequests)
+    .where(eq(schema.wdRequests.status, "paid"));
   return rows.length;
 }
 
@@ -7463,9 +7481,16 @@ export const gameActions = {
         payoutError: string | null;
       }> => {
         try {
+          // Komentar transfer = "@astra_mining_bot withdraw #N"
+          // (owner 2026-12-03, seperti "@pixlandsbot withdraw #51801"):
+          // N diprediksi dari jumlah WD terbayar + 1 — nomor yang sama
+          // dengan pengumuman channel. Tanpa komentar, Tonviewer hanya
+          // menampilkan "Received token" polos seperti WD 0,1 USDT kemarin.
+          const wdNumber = (await countAllPaidWithdrawals(db)) + 1;
           const { txHash } = await executePayout(
             wd.walletAddress,
             wd.amountUsdt,
+            buildWdTransferComment(wdNumber),
           );
           await markPaid(txHash, true);
           return {

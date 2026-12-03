@@ -107,6 +107,7 @@ export interface PayoutTransport {
   sendUsdt(
     toAddress: string,
     amountUsdt: number,
+    comment?: string,
   ): Promise<{ msgHash: string }>;
   verifyUsdt(
     msgHash: string,
@@ -363,25 +364,48 @@ export async function sendBocViaTonApi(
   throw new Error(`TonAPI menolak pengiriman: ${lastError}`);
 }
 
+/** Catatan transfer yang ditempel di setiap WD otomatis — tampil di
+ *  Tonviewer sebagai memo di bawah transaksi, seperti
+ *  "@pixlandsbot withdraw #51801" (owner 2026-12-03). Nomornya sama
+ *  dengan nomor #N di pengumuman channel (dihitung pemanggil sebelum
+ *  kirim: jumlah WD terbayar + 1). */
+export function buildWdTransferComment(wdNumber: number): string {
+  return `@astra_mining_bot withdraw #${wdNumber}`;
+}
+
 /** Body pesan transfer Jetton standar (op 0xf8a7ea5): query_id, jumlah,
  *  penerima, response_destination (kelebihan TON kembali ke dompet
- *  payout), tanpa custom payload, forward TON, tanpa forward payload. */
+ *  payout), tanpa custom payload, forward TON 0,01 (sudah dikirim ke
+ *  penerima di setiap WD sejak awal — komentar ini TIDAK menambah
+ *  biaya), plus forward payload opsional: bila `comment` diisi, payload
+ *  berisi sel komentar teks standar TON (op 0 + string) sehingga
+ *  Tonviewer menampilkannya sebagai memo transaksi. */
 export function buildUsdtTransferBody(args: {
   queryId: bigint;
   amountUsdt: number;
   to: Address;
   responseDestination: Address;
+  comment?: string;
 }): Cell {
-  return beginCell()
+  const builder = beginCell()
     .storeUint(0xf8a7ea5, 32)
     .storeUint(args.queryId, 64)
     .storeCoins(BigInt(Math.round(args.amountUsdt * USDT_BASE_UNITS)))
     .storeAddress(args.to)
     .storeAddress(args.responseDestination)
     .storeBit(0)
-    .storeCoins(FORWARD_TON)
-    .storeBit(0)
-    .endCell();
+    .storeCoins(FORWARD_TON);
+  if (args.comment) {
+    builder.storeBit(1).storeRef(
+      beginCell()
+        .storeUint(0, 32)
+        .storeStringTail(args.comment)
+        .endCell(),
+    );
+  } else {
+    builder.storeBit(0);
+  }
+  return builder.endCell();
 }
 
 /** Kirim USDT asli dari dompet payout. Mengembalikan hash pesan
@@ -389,6 +413,7 @@ export function buildUsdtTransferBody(args: {
 async function sendUsdtReal(
   toAddress: string,
   amountUsdt: number,
+  comment?: string,
 ): Promise<{ msgHash: string }> {
   const { address, keyPair } = await loadPayoutWallet();
   let to: Address;
@@ -423,6 +448,7 @@ async function sendUsdtReal(
     amountUsdt,
     to,
     responseDestination: address,
+    comment,
   });
   const message = wallet.createTransfer({
     seqno,
@@ -554,10 +580,11 @@ export class PayoutNotVerifiedError extends Error {
 export async function executePayout(
   toAddress: string,
   amountUsdt: number,
+  comment?: string,
 ): Promise<{ msgHash: string; txHash: string }> {
   const t = getPayoutTransport();
   const sinceSec = Math.floor(Date.now() / 1000);
-  const { msgHash } = await t.sendUsdt(toAddress, amountUsdt);
+  const { msgHash } = await t.sendUsdt(toAddress, amountUsdt, comment);
   const v = await t.verifyUsdt(msgHash, toAddress, amountUsdt, sinceSec);
   if (!v.ok) throw new PayoutNotVerifiedError(msgHash);
   return { msgHash, txHash: v.txHash ?? msgHash };
