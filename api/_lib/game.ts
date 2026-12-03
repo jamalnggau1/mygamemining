@@ -5647,7 +5647,7 @@ export const gameActions = {
 
   pvpAttack: defineGameAction({
     description:
-      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC round-by-round battle (2026-12-03, troop stats): each round every drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender. A side whose HP reaches 30% retreats (loses, but survivors go home); the winner also loses troops from HP lost. WIN: the winner loots the vein portion the guard already drilled (floor(qty × drill progress)) and CONTINUES drilling the remainder, the guard's drill is cancelled and he is sent home, and the winner also loots a share of the guard's unsold cargo — 0% at Serbu Lv1, 3% Lv2, 6% Lv3, 9% Lv4, 12% Lv5 (per ore type, rounded down; the NPC pirate's fixed haul is looted at 15%). An attacker who loses pays only in troops (no ore is destroyed since 2026-12-03) and the defender takes nothing from the attacker. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour. Fighting never advances sector progress.",
+      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC round-by-round battle (2026-12-03, troop stats): each round every drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender. A side whose HP reaches 30% retreats (loses, but survivors go home); the winner also loses troops from HP lost. WIN: the winner loots the vein portion the guard already drilled (floor(qty × drill progress)) and CONTINUES drilling the remainder, the guard's drill is cancelled and he is sent home, and the winner also loots a share of the guard's unsold cargo — 0% at Serbu Lv1, 3% Lv2, 6% Lv3, 9% Lv4, 12% Lv5 (per ore type, rounded down; the NPC pirate's fixed haul is looted at 15%). Vs the NPC pirate the drill is only a synthetic timer, so the WHOLE remaining vein is looted instead and the vein is depleted (owner 2026-12-03: the pirate's fake drill left the vein untouched after a win). An attacker who loses pays only in troops (no ore is destroyed since 2026-12-03) and the defender takes nothing from the attacker. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour. Fighting never advances sector progress.",
     request: z.object({ veinIndex: z.number().int().min(0).nullable() }),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5837,13 +5837,19 @@ export const gameActions = {
       if (won) {
         // MENANG (model global 2026-12-03): rampas bagian urat
         // yang SUDAH dibor si bertahan + LANJUTKAN sisanya + usir
-        // dia dari sana. Bagian urat = floor(qty × progres bor)
-        // — tersedia di SEMUA level Serbu (itulah rampasan
-        // utamanya). Kargo dirampas HANYA bila Serbu penyerang
-        // Lv2+ (Lv1 0%, Lv2 3%, Lv3 6%, Lv4 9%, Lv5 12%).
-        // Perompak NPC tidak mengebor sungguhan: bagian uratnya
-        // mengikuti jendela bor sintetis 3 menit, rampasan kargo
-        // tetap 15% dari haul tetapnya.
+        // dia dari sana. Lawan pemain asli: bagian urat =
+        // floor(qty × progres bor) — tersedia di SEMUA level
+        // Serbu (itulah rampasan utamanya). Kargo dirampas HANYA
+        // bila Serbu penyerang Lv2+ (Lv1 0%, Lv2 3%, Lv3 6%,
+        // Lv4 9%, Lv5 12%). Perompak NPC (2026-12-03, owner):
+        // bornya HANYA jendela sintetis 3 menit — tidak ada
+        // progres nyata yang bisa diukur, jadi menang = SELURUH
+        // sisa urat jadi rampasan dan uratnya Habis. (Sebelumnya
+        // bagian urat ikut progres sintetis — yang baru mulai
+        // hampir selalu 0, apalagi urat qty 1 yang floor-nya
+        // selalu 0 — jadi urat tidak tersentuh sama sekali dan
+        // kemenangan terasa tidak ada efeknya.) Rampasan kargo
+        // NPC tetap 15% dari haul tetapnya.
         let veinLootKt = 0;
         let cargoLootKt = 0;
         const veinLoot: HaulItem[] = [];
@@ -5853,11 +5859,21 @@ export const gameActions = {
           enc.jobStartedAt != null && enc.jobEndsAt != null &&
           enc.jobEndsAt > enc.jobStartedAt
         ) {
-          const progress = Math.min(
-            1,
-            Math.max(0, (nowMs - enc.jobStartedAt) / (enc.jobEndsAt - enc.jobStartedAt)),
-          );
-          const drilledQty = Math.floor(vein.qty * progress);
+          // Perompak NPC: seluruh sisa urat (tidak ada progres
+          // nyata). Pemain asli: hanya yang sudah dibornya.
+          const drilledQty = isNpc
+            ? vein.qty
+            : Math.floor(
+                vein.qty *
+                  Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (nowMs - enc.jobStartedAt) /
+                        (enc.jobEndsAt - enc.jobStartedAt),
+                    ),
+                  ),
+              );
           if (drilledQty > 0) {
             veinLoot.push({ oreId: vein.oreId, qty: drilledQty });
             veinLootKt = haulKtValue(veinLoot);

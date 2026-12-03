@@ -156,7 +156,7 @@ type DuelState = {
 /** Panel duel PvP (2026-12-02, owner): animasi perkelahian saat
  *  menekan Serang — dua drone saling menerjang, HP bar berkurang
  *  tiap ronde, lalu hasil. */
-function DuelPanel({ duel, onClose }: { duel: DuelState; onClose: () => void }) {
+function DuelPanel({ duel, onClose, bare }: { duel: DuelState; onClose: () => void; bare?: boolean }) {
   const lang = getCurrentLang();
   const oreName = (oreId: string) => {
     const m = BOOT_MINERALS.find((x) => x.id === oreId);
@@ -187,8 +187,9 @@ function DuelPanel({ duel, onClose }: { duel: DuelState; onClose: () => void }) 
   }, [battle, traceLen]);
   const attFrac = battle ? (battle.attHp[Math.min(step, battle.attHp.length - 1)] ?? 1) : 1;
   const defFrac = battle ? (battle.defHp[Math.min(step, battle.defHp.length - 1)] ?? 1) : 1;
-  return (
-    <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
+  // Isi panel (tanpa bingkai) — dipakai apa adanya bila bare.
+  const body = (
+    <>
       <h3 className="inline-flex items-center gap-2 text-sm font-bold text-red-200"><SwordsIcon size={16} /> {t("pvpEncounterTitle")}</h3>
       <div className="duel-arena mt-2">
         <div className={`duel-drone duel-atk ${won ? "duel-winner" : lost ? "duel-loser" : ""}`}>
@@ -219,6 +220,14 @@ function DuelPanel({ duel, onClose }: { duel: DuelState; onClose: () => void }) 
           <button type="button" onClick={onClose} className="btn-press mt-2 w-full rounded-xl bg-emerald-400 px-3 py-1.5 text-sm font-bold text-black">{t("claimCelebrationClose")}</button>
         </div>
       )}
+    </>
+  );
+  // Di dalam ubin urat (bare, 2026-12-03 owner): ubinnya sendiri
+  // yang jadi card — satu card saja, jangan ada card di dalam card.
+  if (bare) return body;
+  return (
+    <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-2.5">
+      {body}
     </div>
   );
 }
@@ -1351,6 +1360,13 @@ export function App() {
     pvpAttack.mutate({ veinIndex: enc.veinIndex });
   };
   const closeDuel = () => { duelActiveRef.current = false; setDuel(null); };
+  // Duel tampil DI DALAM ubin urat yang diserang bila ubin itu
+  // terlihat (daftar urat tampil: tidak ada bor jalan + sudah
+  // scan — 2026-12-03, owner: panel di bawah kartu asteroid
+  // memaksa scroll). Bila duel dari baris ringkas saat bor jalan
+  // / penawaran lama tanpa kunci, panel tetap di bawah kartu
+  // seperti dulu (tidak ada ubin yang terlihat).
+  const duelInTile = duel != null && duel.enc.veinIndex != null && !job && exp.scanned;
 
   const pendingCount = data.withdrawals.filter((w) => w.status === "pending").length;
   const approvedCount = data.withdrawals.filter((w) => w.status === "approved").length;
@@ -1588,8 +1604,16 @@ export function App() {
                         // penghuni kalah diserang (dipulangkan).
                         const occupier = pvpEncounters.find((e) => e.veinIndex === v.index);
                         const occupierName = occupier ? (occupier.defenderName ?? (occupier.isNpc ? t("pvpPirate") : t("pvpUnknownMiner"))) : null;
+                        // Duel yang sedang berjalan di urat ini
+                        // tampil DI DALAM ubinnya (2026-12-03,
+                        // owner) — bukan di bawah kartu asteroid.
+                        const isDuelTile = duel?.enc.veinIndex === v.index;
                         return (
-                          <li key={v.index} className={`vein-tile rounded-xl border p-2.5 ${v.mined ? "border-[var(--border)] bg-black/30 opacity-70" : occupier ? "border-red-500/40 bg-red-500/5" : "border-cyan-500/25 bg-[var(--surface2)]"}`}>
+                          <li key={v.index} className={`vein-tile rounded-xl border p-2.5 ${isDuelTile ? "border-red-500/40 bg-red-500/10" : v.mined ? "border-[var(--border)] bg-black/30 opacity-70" : occupier ? "border-red-500/40 bg-red-500/5" : "border-cyan-500/25 bg-[var(--surface2)]"}`}>
+                            {isDuelTile && duel ? (
+                              <DuelPanel duel={duel} onClose={closeDuel} bare />
+                            ) : (
+                              <>
                             <div className="flex items-start gap-3">
                               <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/20 ${v.mined ? "" : "ore-glow"} ${rare && !v.mined ? "crystal-shine" : ""}`} style={{ backgroundColor: v.color + "33" }}><OreIcon id={v.icon} color={v.color} size={24} fill /></span>
                               <div className="min-w-0 flex-1">
@@ -1618,6 +1642,8 @@ export function App() {
                                 <DrillIcon size={16} /> {p.energy < v.energyCost ? t("mineNoEnergy", { cost: v.energyCost }) : t("mineBtn", { cost: v.energyCost, dur: fmtDur(v.durationSec) })}
                               </button>
                             )}
+                              </>
+                            )}
                           </li>
                         );
                       })}
@@ -1639,9 +1665,9 @@ export function App() {
               </div>
             </div>
 
-            {duel ? (
+            {duel && !duelInTile ? (
               <DuelPanel duel={duel} onClose={closeDuel} />
-            ) : legacyEncounters.length > 0 && (
+            ) : !duel && legacyEncounters.length > 0 && (
               <div className="space-y-2.5">
                 {legacyEncounters.map((enc, i) => {
                   // Hanya penawaran lama tanpa kunci — urat terkunci
