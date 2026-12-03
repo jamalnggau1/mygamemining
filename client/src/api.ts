@@ -136,7 +136,6 @@ export const api: Api = {
   collectResearch: (args) => callAction("collectResearch", args),
   cancelResearch: (args) => callAction("cancelResearch", args),
   pvpAttack: (args) => callAction("pvpAttack", args),
-  pvpSkip: (args) => callAction("pvpSkip", args),
   dungeonDeploy: (args) => callAction("dungeonDeploy", args),
   dungeonChallenge: (args) => callAction("dungeonChallenge", args),
   dungeonWithdraw: (args) => callAction("dungeonWithdraw", args),

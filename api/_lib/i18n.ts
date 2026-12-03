@@ -223,10 +223,12 @@ export interface ServerStrings {
   errPlayerNotFound: string;
   // PvP (2026-11-22)
   errPvpNoEncounter: string;
-  errPvpEncounterExpired: string;
+  errVeinOccupied: (name: string) => string;
   errPvpAttackCooldown: (seconds: number) => string;
   errPvpDefenderShielded: string;
   errPvpDefenderGone: string;
+  errPvpDepleted: string;
+  errPvpLeft: string;
   errPvpTroopNone: (name: string) => string;
   errPvpTroopMaxCount: (name: string) => string;
   errPvpTroopMaxLevel: (name: string) => string;
@@ -353,7 +355,13 @@ export interface ServerStrings {
   errPayoutUncertain: string;
   errPayoutNotVerified: string;
   // Pengingat tidak aktif (2026-11-24): sama, per bahasa pemain.
-  nudgeText: (url: string, remainingPct: number) => string;
+  // TANPA tautan di teks (2026-12-03, owner): link hanya ada di
+  // tombol "Mainkan" di bawah pesan, supaya tidak muncul kartu
+  // preview tautan di chat pemain.
+  nudgeText: (remainingPct: number) => string;
+  // Tombol "Mainkan" (web_app) di bawah pesan otomatis — mengikuti
+  // bahasa penerima (2026-12-03, owner).
+  playBtn: string;
   logWdReject: (id: number, kt: number) => string;
   // Referral: hadiah 10 KT yang dibayar ke pengundang saat teman
   // yang diundangnya menyelesaikan ekspedisi pertama.
@@ -364,9 +372,11 @@ export interface ServerStrings {
   // yang didapat/hilang (Log Ekonomi). Entri untuk pemain yang
   // diserang ditulis dalam bahasa penyerang (sama seperti log
   // referral/admin — bahasa per pemain tidak disimpan).
-  logPvpAttackWin: (defenderName: string, lootKt: number, atk: number, def: number, dead: number, deadName: string) => string;
+  logPvpAttackWin: (defenderName: string, lootKt: number, veinLootKt: number, cargoLootKt: number, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpAttackWinEmpty: (defenderName: string, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpAttackLose: (defenderName: string, atk: number, def: number) => string;
+  logPvpVeinDepleted: (defenderName: string, veinName: string | null) => string;
+  logPvpOccupantLeft: (defenderName: string, veinName: string | null) => string;
   logPvpDefendedWin: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpDefendedLose: (attackerName: string, lootKt: number, atk: number, def: number) => string;
   logPvpDefendedLoseEmpty: (attackerName: string, atk: number, def: number) => string;
@@ -495,11 +505,13 @@ const id: ServerStrings = {
   errOrderOwnerNotFound: "Pemain pemilik pesanan tidak ditemukan.",
   errPlayerNotFound: "Pemain tidak ditemukan.",
   errPvpNoEncounter: "Tidak ada penawaran pertemuan PvP — selesaikan scan untuk bertemu penambang lain.",
-  errPvpEncounterExpired: "Penawaran pertemuan ini sudah kedaluwarsa — selesaikan scan baru untuk bertemu lagi.",
+  errVeinOccupied: (name) => `Urat ini sedang diduduki ${name} — kalahkan dulu penghuninya sebelum dibor.`,
   errPvpAttackCooldown: (seconds) =>
     `Serangan berikutnya baru bisa dalam ${fmtDur(seconds, "id")} lagi — jeda 30 menit antar serangan.`,
   errPvpDefenderShielded: "Penambang ini sedang kebal — ia baru saja diserang, coba pemain lain.",
   errPvpDefenderGone: "Penambang itu sudah tidak bisa diserang — penawarannya dibatalkan.",
+  errPvpDepleted: "Penghuni sudah selesai mining — uratnya habis, tidak ada yang bisa diserang.",
+  errPvpLeft: "Penghuni sudah pergi — uratnya sudah bisa dibor.",
   errPvpTroopNone: (name) =>
     `Kamu belum memiliki ${name} — latih dulu di Hangar sebelum meneliti levelnya.`,
   errPvpTroopMaxCount: (name) => `${name} sudah mencapai jumlah maksimum.`,
@@ -646,48 +658,62 @@ const id: ServerStrings = {
     `💰 <b>WD dibayar!</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT sudah dibayar.</b> Cek dompetmu!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Penarikanmu ditolak.</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT ditolak</b>. ${fmtNum(kt, "id")} KT sudah dikembalikan ke saldomu.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.`,
+  playBtn: "Mainkan",
   logWdReject: (id, kt) =>
     `WD #${id} ditolak — ${fmtNum(kt, "id")} KT dikembalikan ke saldo pemain.`,
   logReferralReward: (amount) =>
     `Teman yang kamu undang menyelesaikan ekspedisi pertamanya — hadiah referral ${fmtNum(amount, "id")} KT masuk ke saldo.`,
   logReferralRefereeBonus: (amount) =>
     `Kamu menyelesaikan ekspedisi pertamamu lewat undangan teman — bonus referral ${fmtNum(amount, "id")} KT masuk ke saldo.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `Kamu menyerang ${defenderName} dan MENANG (serang ${atk} vs bertahan ${def}) — merampas hasil tambang senilai ${fmtNum(lootKt, "id")} KT.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "id")} KT dari urat yang dibor`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "id")} KT dari kargonya`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `Kamu menyerang ${defenderName} dan MENANG (damage ${atk}/ronde vs HP ${def}) — merampas hasil tambang senilai ${fmtNum(lootKt, "id")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
-    `Kamu menyerang ${defenderName} dan MENANG (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
+    `Kamu menyerang ${defenderName} dan MENANG (damage ${atk}/ronde vs HP ${def}) — tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
-    `Kamu menyerang ${defenderName} dan KALAH (serang ${atk} vs bertahan ${def}) — kekuatan bertahannya lebih besar.`,
+    `Kamu menyerang ${defenderName} dan KALAH (damage ${atk}/ronde vs HP ${def}) — pertahanan lawan terlalu tebal.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} selesai mining — urat ${veinName} habis ditambang.`
+      : `${defenderName} selesai mining — uratnya habis ditambang.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} meninggalkan tambang — urat ${veinName} bisa dibor lagi.`
+      : `${defenderName} meninggalkan tambang — uratnya bisa dibor lagi.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} menyerangmu tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
+    `${attackerName} menyerangmu tapi pertahananmu menang (damage ${atk}/ronde vs HP ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
-    `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas. Kamu kebal 1 jam.`,
+    `${attackerName} menyerangmu dan menang (damage ${atk}/ronde vs HP ${def}) — ${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas. Kamu kebal 1 jam.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} menyerangmu dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Kamu kebal 1 jam.`,
+    `${attackerName} menyerangmu dan menang (damage ${atk}/ronde vs HP ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Kamu kebal 1 jam.`,
   logAmbushMarked:
     `Ada yang mengintai tambangmu — kamu merasa sedang diawasi.`,
   logAmbushDefendedWin: (attackerName, atk, def) =>
-    `${attackerName} menyerangmu saat mengebor, tapi pertahananmu menang (serang ${atk} vs bertahan ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.`,
+    `${attackerName} menyerangmu saat mengebor, tapi pertahananmu menang (damage ${atk}/ronde vs HP ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.`,
   logAmbushDefendedLose: (attackerName, lootKt, atk, def, veinQty, veinName) =>
-    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — ${lootKt > 0 ? `${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} dirampas dari urat yang sedang kamu bor` : lootKt > 0 ? "" : "tidak ada hasil tambang yang bisa dirampas"}. Bor berhenti. Kamu kebal 1 jam.`,
+    `${attackerName} menyerangmu saat mengebor dan menang (damage ${atk}/ronde vs HP ${def}) — ${lootKt > 0 ? `${fmtNum(lootKt, "id")} KT hasil tambangmu dirampas${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} dirampas dari urat yang sedang kamu bor` : lootKt > 0 ? "" : "tidak ada hasil tambang yang bisa dirampas"}. Bor berhenti. Kamu kebal 1 jam.`,
   logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} menyerangmu saat mengebor dan menang (serang ${atk} vs bertahan ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Bor berhenti. Kamu kebal 1 jam.`,
+    `${attackerName} menyerangmu saat mengebor dan menang (damage ${atk}/ronde vs HP ${def}) — tapi tidak ada hasil tambang yang bisa dirampas. Bor berhenti. Kamu kebal 1 jam.`,
   logAmbushFizzled:
     `Perompak yang mengintaimu kehilangan jejak — tambangmu aman.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor tapi pertahananmu menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
+    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor tapi pertahananmu menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName, veinQty, veinName) =>
-    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n${lootKt > 0 ? `💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.\n` : ""}${veinQty > 0 ? `⛏️ Perompak merampas <b>${veinQty} × ${escHtml(veinName)}</b> dari urat yang sedang kamu bor.` : lootKt > 0 ? "" : `✅ tapi tidak ada hasil tambang yang bisa dirampas.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
+    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n${lootKt > 0 ? `💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.\n` : ""}${veinQty > 0 ? `⛏️ Perompak merampas <b>${veinQty} × ${escHtml(veinName)}</b> dari urat yang sedang kamu bor.` : lootKt > 0 ? "" : `✅ tapi tidak ada hasil tambang yang bisa dirampas.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
+    `⚔️ <b>Kamu diserang saat mengebor!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu saat mengebor dan menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛑 Bor berhenti.\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu tapi pertahananmu menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} musuh gugur.` : ""}`,
+    `🛡️ <b>Pertahananmu menang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu tapi pertahananmu menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n✅ hasil tambangmu aman.\n🛡️ <b>Kamu kebal 1 jam.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} musuh gugur.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
+    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "id")} KT</b> hasil tambangmu dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
+    `⚔️ <b>Kamu diserang!</b>\n<b>${escHtml(attackerName)}</b> menyerangmu dan menang.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>\n✅ tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}\n🛡️ <b>Kamu kebal 1 jam.</b>`,
   logPvpTrainStart: (name) => `Pelatihan ${name} dimulai.`,
   logPvpTrainDone: (name, count) =>
     `Pelatihan ${name} selesai — sekarang kamu punya ${count}.`,
@@ -710,19 +736,19 @@ const id: ServerStrings = {
   logDungeonPrizeKills: (rank, kills, amount) =>
     `Peringkat ${rank} Gua Kegelapan — ${kills} kill minggu ini, hadiah +${fmtNum(amount, "id")} KT masuk ke saldo.`,
   logDungeonDisplaced: (attackerName, atk, def, dead, deadName, winnerDead, winnerDeadName) =>
-    `${attackerName} merebut Gua Kegelapan darimu (serang ${atk} vs bertahan ${def}).${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} penyerang juga gugur.` : ""} Pasukanmu yang tersisa pulang ke camp.`,
+    `${attackerName} merebut Gua Kegelapan darimu (damage ${atk}/ronde vs HP ${def}).${dead > 0 ? ` ${dead} × ${deadName} gugur.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} penyerang juga gugur.` : ""} Pasukanmu yang tersisa pulang ke camp.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
-    `Kamu mengalahkan Penjaga Gua (serang ${atk} vs bertahan ${def}, damage ${damage}) dan menempati Gua Kegelapan! ${winnerDead} × Drone Serbu gugur.`,
+    `Kamu mengalahkan Penjaga Gua (damage ${atk}/ronde vs damage penjaga ${def}/ronde, total ${damage}) dan menempati Gua Kegelapan! ${winnerDead} × Drone Serbu gugur.`,
   logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
-    `Kamu melukai Penjaga Gua (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/${maxHp}. ${winnerDead} × Drone Serbu gugur.`,
+    `Kamu melukai Penjaga Gua (damage ${atk}/ronde vs damage penjaga ${def}/ronde, total ${damage}) — HP tersisa ${hp}/${maxHp}. ${winnerDead} × Drone Serbu gugur.`,
   logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
-    `Penjaga Gua menghalau seranganmu (serang ${atk} vs bertahan ${def}, damage ${damage}) — HP tersisa ${hp}/${maxHp}. ${dead} × Drone Serbu gugur.`,
+    `Penjaga Gua menghalau seranganmu (damage ${atk}/ronde vs damage penjaga ${def}/ronde, total ${damage}) — HP tersisa ${hp}/${maxHp}. ${dead} × Drone Serbu gugur.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>Kamu juara 1 Gua Kegelapan!</b>\nKamu menempati sampai penutupan.\n💰 Hadiah <b>${fmtNum(amount, "id")} KT</b> masuk ke saldomu.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>
     `⚔️ <b>Peringkat ${rank} Gua Kegelapan!</b>\nKamu membuat <b>${kills} kill</b> minggu ini.\n💰 Hadiah <b>${fmtNum(amount, "id")} KT</b> masuk ke saldomu.`,
   dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
-    `💥 <b>Kamu digusur dari Gua Kegelapan!</b>\n<b>${escHtml(attackerName)}</b> merebut peta darimu.\n⚔️ Serang <b>${atk}</b> vs 🛡️ Bertahan <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}`,
+    `💥 <b>Kamu digusur dari Gua Kegelapan!</b>\n<b>${escHtml(attackerName)}</b> merebut peta darimu.\n⚔️ Damage <b>${atk}</b>/ronde vs 🛡️ HP <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} gugur.` : ""}`,
   tamperScan: "memulai scan saat operasi masih berjalan",
   tamperMine: "memulai pengeboran saat operasi masih berjalan",
   tamperCollect: "ambil hasil sebelum operasi selesai",
@@ -805,11 +831,13 @@ const en: ServerStrings = {
   errOrderOwnerNotFound: "The player who owns this order was not found.",
   errPlayerNotFound: "Player not found.",
   errPvpNoEncounter: "There is no PvP encounter offer — finish a scan to meet another miner.",
-  errPvpEncounterExpired: "This encounter offer has expired — finish a new scan to meet someone again.",
+  errVeinOccupied: (name) => `This vein is occupied by ${name} — defeat its guard before drilling.`,
   errPvpAttackCooldown: (seconds) =>
     `Your next attack is available in ${fmtDur(seconds, "en")} — there is a 30-minute gap between attacks.`,
   errPvpDefenderShielded: "This miner is currently immune — they were just attacked, try another player.",
   errPvpDefenderGone: "That miner can no longer be attacked — the offer was cancelled.",
+  errPvpDepleted: "The occupant already finished mining — the vein is depleted, there is no one to attack.",
+  errPvpLeft: "The occupant already left — the vein can be drilled now.",
   errPvpTroopNone: (name) =>
     `You do not own any ${name} yet — train one in the Hangar before researching its level.`,
   errPvpTroopMaxCount: (name) => `${name} is already at the maximum count.`,
@@ -957,48 +985,62 @@ const en: ServerStrings = {
     `💰 <b>Withdrawal paid!</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT has been paid.</b> Check your wallet!${hash ? `\nHash: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Your withdrawal was rejected.</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT was rejected</b>. ${fmtNum(kt, "en")} KT has been returned to your balance.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.`,
+  playBtn: "Play",
   logWdReject: (id, kt) =>
     `WD #${id} rejected — ${fmtNum(kt, "en")} KT refunded to the player's balance.`,
   logReferralReward: (amount) =>
     `A friend you invited completed their first expedition — referral reward of ${fmtNum(amount, "en")} KT added to your balance.`,
   logReferralRefereeBonus: (amount) =>
     `You completed your first expedition via a friend's invite — referral bonus of ${fmtNum(amount, "en")} KT added to your balance.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `You attacked ${defenderName} and WON (attack ${atk} vs defense ${def}) — looting ore worth ${fmtNum(lootKt, "en")} KT.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "en")} KT from the drilled vein`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "en")} KT from their cargo`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `You attacked ${defenderName} and WON (damage ${atk}/round vs HP ${def}) — looting ore worth ${fmtNum(lootKt, "en")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
-    `You attacked ${defenderName} and WON (attack ${atk} vs defense ${def}) — but there was no ore to loot.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
+    `You attacked ${defenderName} and WON (damage ${atk}/round vs HP ${def}) — but there was no ore to loot.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
-    `You attacked ${defenderName} and LOST (attack ${atk} vs defense ${def}) — their defense was stronger.`,
+    `You attacked ${defenderName} and LOST (damage ${atk}/round vs HP ${def}) — the enemy defense was too thick.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} finished mining — the ${veinName} vein is depleted.`
+      : `${defenderName} finished mining — the vein is depleted.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} left the mine — the ${veinName} vein can be drilled again.`
+      : `${defenderName} left the mine — the vein can be drilled again.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} attacked you but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
+    `${attackerName} attacked you but your defense won (damage ${atk}/round vs HP ${def}) — your ore is safe, and you are immune for 1 hour.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
-    `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted. You are immune for 1 hour.`,
+    `${attackerName} attacked you and won (damage ${atk}/round vs HP ${def}) — ${fmtNum(lootKt, "en")} KT of your ore was looted. You are immune for 1 hour.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} attacked you and won (attack ${atk} vs defense ${def}) — but there was no ore to loot. You are immune for 1 hour.`,
+    `${attackerName} attacked you and won (damage ${atk}/round vs HP ${def}) — but there was no ore to loot. You are immune for 1 hour.`,
   logAmbushMarked:
     `Someone is stalking your mine — you feel eyes on you.`,
   logAmbushDefendedWin: (attackerName, atk, def) =>
-    `${attackerName} attacked you while you were drilling, but your defense won (attack ${atk} vs defense ${def}) — your ore is safe, and you are immune for 1 hour.`,
+    `${attackerName} attacked you while you were drilling, but your defense won (damage ${atk}/round vs HP ${def}) — your ore is safe, and you are immune for 1 hour.`,
   logAmbushDefendedLose: (attackerName, lootKt, atk, def, veinQty, veinName) =>
-    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — ${lootKt > 0 ? `${fmtNum(lootKt, "en")} KT of your ore was looted${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} looted from the vein you were drilling` : lootKt > 0 ? "" : "but there was no ore to loot"}. Drilling stopped. You are immune for 1 hour.`,
+    `${attackerName} attacked you while you were drilling and won (damage ${atk}/round vs HP ${def}) — ${lootKt > 0 ? `${fmtNum(lootKt, "en")} KT of your ore was looted${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} looted from the vein you were drilling` : lootKt > 0 ? "" : "but there was no ore to loot"}. Drilling stopped. You are immune for 1 hour.`,
   logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} attacked you while you were drilling and won (attack ${atk} vs defense ${def}) — but there was no ore to loot. Drilling stopped. You are immune for 1 hour.`,
+    `${attackerName} attacked you while you were drilling and won (damage ${atk}/round vs HP ${def}) — but there was no ore to loot. Drilling stopped. You are immune for 1 hour.`,
   logAmbushFizzled:
     `The pirate stalking you lost your trail — your mine is safe.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling but your defense won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>`,
+    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling but your defense won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName, veinQty, veinName) =>
-    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n${lootKt > 0 ? `💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.\n` : ""}${veinQty > 0 ? `⛏️ The pirate looted <b>${veinQty} × ${escHtml(veinName)}</b> from the vein you were drilling.` : lootKt > 0 ? "" : `✅ but there was no ore to loot.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
+    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n${lootKt > 0 ? `💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.\n` : ""}${veinQty > 0 ? `⛏️ The pirate looted <b>${veinQty} × ${escHtml(veinName)}</b> from the vein you were drilling.` : lootKt > 0 ? "" : `✅ but there was no ore to loot.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
+    `⚔️ <b>You were attacked while drilling!</b>\n<b>${escHtml(attackerName)}</b> attacked you while you were drilling and won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛑 Drilling stopped.\n🛡️ <b>You are immune for 1 hour.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you but your defense won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} of the enemy fell.` : ""}`,
+    `🛡️ <b>Your defense won!</b>\n<b>${escHtml(attackerName)}</b> attacked you but your defense won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n✅ your ore is safe.\n🛡️ <b>You are immune for 1 hour.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} of the enemy fell.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
+    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n💰 <b>${fmtNum(lootKt, "en")} KT</b> of your ore was looted.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
+    `⚔️ <b>You were attacked!</b>\n<b>${escHtml(attackerName)}</b> attacked you and won.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>\n✅ but there was no ore to loot.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} fell.` : ""}\n🛡️ <b>You are immune for 1 hour.</b>`,
   logPvpTrainStart: (name) => `Training ${name} started.`,
   logPvpTrainDone: (name, count) =>
     `Training ${name} finished — you now own ${count}.`,
@@ -1021,19 +1063,19 @@ const en: ServerStrings = {
   logDungeonPrizeKills: (rank, kills, amount) =>
     `Rank ${rank} in the Dark Cave — ${kills} kills this week, +${fmtNum(amount, "en")} KT prize added to your balance.`,
   logDungeonDisplaced: (attackerName, atk, def, dead, deadName, winnerDead, winnerDeadName) =>
-    `${attackerName} took the Dark Cave from you (attack ${atk} vs defense ${def}).${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""}${winnerDead > 0 ? ` ${winnerDead} × attacker's ${winnerDeadName} also fell.` : ""} Your remaining troops returned to camp.`,
+    `${attackerName} took the Dark Cave from you (damage ${atk}/round vs HP ${def}).${dead > 0 ? ` ${dead} × ${deadName} fell.` : ""}${winnerDead > 0 ? ` ${winnerDead} × attacker's ${winnerDeadName} also fell.` : ""} Your remaining troops returned to camp.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
-    `You defeated the Guardian of the Cave (attack ${atk} vs defense ${def}, damage ${damage}) and now hold the Dark Cave! ${winnerDead} × Attack Drones fell.`,
+    `You defeated the Guardian of the Cave (damage ${atk}/round vs guardian damage ${def}/round, total ${damage}) and now hold the Dark Cave! ${winnerDead} × Attack Drones fell.`,
   logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
-    `You wounded the Guardian of the Cave (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/${maxHp}. ${winnerDead} × Attack Drones fell.`,
+    `You wounded the Guardian of the Cave (damage ${atk}/round vs guardian damage ${def}/round, total ${damage}) — HP left ${hp}/${maxHp}. ${winnerDead} × Attack Drones fell.`,
   logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
-    `The Guardian of the Cave repelled your attack (attack ${atk} vs defense ${def}, damage ${damage}) — HP left ${hp}/${maxHp}. ${dead} × Attack Drones fell.`,
+    `The Guardian of the Cave repelled your attack (damage ${atk}/round vs guardian damage ${def}/round, total ${damage}) — HP left ${hp}/${maxHp}. ${dead} × Attack Drones fell.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>You are 1st in the Dark Cave!</b>\nYou held it until closing.\n💰 <b>${fmtNum(amount, "en")} KT</b> prize added to your balance.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>
     `⚔️ <b>Rank ${rank} in the Dark Cave!</b>\nYou made <b>${kills} kills</b> this week.\n💰 <b>${fmtNum(amount, "en")} KT</b> prize added to your balance.`,
   dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
-    `💥 <b>You were driven out of the Dark Cave!</b>\n<b>${escHtml(attackerName)}</b> took the cave from you.\n⚔️ Attack <b>${atk}</b> vs 🛡️ Defense <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} fell.` : ""}`,
+    `💥 <b>You were driven out of the Dark Cave!</b>\n<b>${escHtml(attackerName)}</b> took the cave from you.\n⚔️ Damage <b>${atk}</b>/round vs 🛡️ HP <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} fell.` : ""}`,
   tamperScan: "starting a scan while an operation was running",
   tamperMine: "starting a mining job while an operation was running",
   tamperCollect: "collecting before the operation finished",
@@ -1117,11 +1159,13 @@ const ru: ServerStrings = {
   errOrderOwnerNotFound: "Игрок, которому принадлежит этот заказ, не найден.",
   errPlayerNotFound: "Игрок не найден.",
   errPvpNoEncounter: "Нет предложений PvP-встреч — заверши скан, чтобы встретить другого шахтёра.",
-  errPvpEncounterExpired: "Это предложение встречи истекло — заверши новый скан, чтобы встретить кого-нибудь снова.",
+  errVeinOccupied: (name) => `Эта жила занята: ${name} — сначала победи её стража, потом бури.`,
   errPvpAttackCooldown: (seconds) =>
     `Следующая атака будет доступна через ${fmtDur(seconds, "ru")} — перерыв между атаками 30 минут.`,
   errPvpDefenderShielded: "Этот шахтёр сейчас неуязвим — его только что атаковали, попробуй другого игрока.",
   errPvpDefenderGone: "Этого шахтёра больше нельзя атаковать — предложение отменено.",
+  errPvpDepleted: "Жилец уже закончил добычу — жила истощена, атаковать некого.",
+  errPvpLeft: "Жилец уже ушёл — жилу снова можно бурить.",
   errPvpTroopNone: (name) =>
     `У тебя ещё нет: ${name} — сначала обучи в Ангаре, потом исследуй уровень.`,
   errPvpTroopMaxCount: (name) => `${name} уже в максимальном количестве.`,
@@ -1268,48 +1312,62 @@ const ru: ServerStrings = {
     `💰 <b>Вывод оплачен!</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT оплачен.</b> Проверь кошелёк!${hash ? `\nХеш: <code>${hash}</code>` : ""}`,
   wdNotifyRejected: (usdt, kt) =>
     `❌ <b>Твой вывод отклонён.</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT отклонён.</b> ${fmtNum(kt, "ru")} KT возвращены на твой баланс.`,
-  nudgeText: (url, remainingPct) =>
-    `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.\n${url}`,
+  nudgeText: (remainingPct) =>
+    `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.`,
+  playBtn: "Играть",
   logWdReject: (id, kt) =>
     `Вывод #${id} отклонён — ${fmtNum(kt, "ru")} KT возвращены на баланс игрока.`,
   logReferralReward: (amount) =>
     `Приглашённый тобой друг завершил свою первую экспедицию — реферальная награда ${fmtNum(amount, "ru")} KT добавлена на баланс.`,
   logReferralRefereeBonus: (amount) =>
     `Ты завершил свою первую экспедицию по приглашению друга — реферальный бонус ${fmtNum(amount, "ru")} KT добавлен на баланс.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `Ты атаковал ${defenderName} и ПОБЕДИЛ (атака ${atk} против защиты ${def}), захватив добычу на ${fmtNum(lootKt, "ru")} KT.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "ru")} KT из пробуренной жилы`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "ru")} KT из его груза`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `Ты атаковал ${defenderName} и ПОБЕДИЛ (урон ${atk}/раунд vs HP ${def}), захватив добычу на ${fmtNum(lootKt, "ru")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
-    `Ты атаковал ${defenderName} и ПОБЕДИЛ (атака ${atk} против защиты ${def}), но добычи не было.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
+    `Ты атаковал ${defenderName} и ПОБЕДИЛ (урон ${atk}/раунд vs HP ${def}), но добычи не было.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
-    `Ты атаковал ${defenderName} и ПРОИГРАЛ (атака ${atk} против защиты ${def}) — его защита оказалась сильнее.`,
+    `Ты атаковал ${defenderName} и ПРОИГРАЛ (урон ${atk}/раунд vs HP ${def}) — защита противника оказалась слишком крепкой.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} закончил добычу — жила ${veinName} истощена.`
+      : `${defenderName} закончил добычу — жила истощена.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} покинул шахту — жилу ${veinName} снова можно бурить.`
+      : `${defenderName} покинул шахту — жилу снова можно бурить.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
-    `${attackerName} атаковал тебя, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
+    `${attackerName} атаковал тебя, но твоя защита победила (урон ${atk}/раунд vs HP ${def}) — добыча в безопасности, у тебя защита на 1 час.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
-    `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT. У тебя защита на 1 час.`,
+    `${attackerName} атаковал тебя и победил (урон ${atk}/раунд vs HP ${def}) — у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT. У тебя защита на 1 час.`,
   logPvpDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} атаковал тебя и победил (атака ${atk} против защиты ${def}), но добычи не было. У тебя защита на 1 час.`,
+    `${attackerName} атаковал тебя и победил (урон ${atk}/раунд vs HP ${def}), но добычи не было. У тебя защита на 1 час.`,
   logAmbushMarked:
     `Кто-то следит за твоей шахтой — ты чувствуешь чужой взгляд.`,
   logAmbushDefendedWin: (attackerName, atk, def) =>
-    `${attackerName} напал на тебя во время бурения, но твоя защита победила (атака ${atk} против защиты ${def}) — добыча в безопасности, у тебя защита на 1 час.`,
+    `${attackerName} напал на тебя во время бурения, но твоя защита победила (урон ${atk}/раунд vs HP ${def}) — добыча в безопасности, у тебя защита на 1 час.`,
   logAmbushDefendedLose: (attackerName, lootKt, atk, def, veinQty, veinName) =>
-    `${attackerName} напал на тебя во время бурения и победил (атака ${atk} против защиты ${def}) — ${lootKt > 0 ? `у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} отнято из жилы, которую ты бурил` : lootKt > 0 ? "" : "но добычи не было"}. Бурение остановлено. У тебя защита на 1 час.`,
+    `${attackerName} напал на тебя во время бурения и победил (урон ${atk}/раунд vs HP ${def}) — ${lootKt > 0 ? `у тебя отняли добычу на ${fmtNum(lootKt, "ru")} KT${veinQty > 0 ? " + " : ""}` : ""}${veinQty > 0 ? `${veinQty} × ${veinName} отнято из жилы, которую ты бурил` : lootKt > 0 ? "" : "но добычи не было"}. Бурение остановлено. У тебя защита на 1 час.`,
   logAmbushDefendedLoseEmpty: (attackerName, atk, def) =>
-    `${attackerName} напал на тебя во время бурения и победил (атака ${atk} против защиты ${def}), но добычи не было. Бурение остановлено. У тебя защита на 1 час.`,
+    `${attackerName} напал на тебя во время бурения и победил (урон ${atk}/раунд vs HP ${def}), но добычи не было. Бурение остановлено. У тебя защита на 1 час.`,
   logAmbushFizzled:
     `Пират, следивший за тобой, потерял след — твоя шахта в безопасности.`,
   ambushNotifyWin: (attackerName, atk, def) =>
-    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения, но твоя защита победила.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>`,
+    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения, но твоя защита победила.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   ambushNotifyLose: (attackerName, lootKt, atk, def, dead, deadName, veinQty, veinName) =>
-    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n${lootKt > 0 ? `💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.\n` : ""}${veinQty > 0 ? `⛏️ Пират отнял <b>${veinQty} × ${escHtml(veinName)}</b> из жилы, которую ты бурил.` : lootKt > 0 ? "" : `✅ но добычи не было.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
+    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n${lootKt > 0 ? `💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.\n` : ""}${veinQty > 0 ? `⛏️ Пират отнял <b>${veinQty} × ${escHtml(veinName)}</b> из жилы, которую ты бурил.` : lootKt > 0 ? "" : `✅ но добычи не было.`}${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   ambushNotifyLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
+    `⚔️ <b>На тебя напали во время бурения!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя во время бурения и победил.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛑 Бурение остановлено.\n🛡️ <b>У тебя защита на 1 час.</b>`,
   pvpNotifyAttackedWin: (attackerName, atk, def, dead, deadName) =>
-    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя, но твоя защита победила.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} врага погибло.` : ""}`,
+    `🛡️ <b>Твоя защита победила!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя, но твоя защита победила.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n✅ добыча в безопасности.\n🛡️ <b>У тебя защита на 1 час.</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} врага погибло.` : ""}`,
   pvpNotifyAttackedLose: (attackerName, lootKt, atk, def, dead, deadName) =>
-    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
+    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n💰 У тебя отняли добычу на <b>${fmtNum(lootKt, "ru")} KT</b>.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
   pvpNotifyAttackedLoseEmpty: (attackerName, atk, def, dead, deadName) =>
-    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
+    `⚔️ <b>На тебя напали!</b>\n<b>${escHtml(attackerName)}</b> атаковал тебя и победил.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>\n✅ но добычи не было.${dead > 0 ? ` 💥 ${dead} × ${escHtml(deadName)} погибло.` : ""}\n🛡️ <b>У тебя защита на 1 час.</b>`,
   logPvpTrainStart: (name) => `Обучение: ${name} — началось.`,
   logPvpTrainDone: (name, count) =>
     `Обучение: ${name} — готово, теперь у тебя ${count}.`,
@@ -1332,19 +1390,19 @@ const ru: ServerStrings = {
   logDungeonPrizeKills: (rank, kills, amount) =>
     `${rank}-е место в Тёмной пещере — ${kills} убийств за неделю, приз +${fmtNum(amount, "ru")} KT на балансе.`,
   logDungeonDisplaced: (attackerName, atk, def, dead, deadName, winnerDead, winnerDeadName) =>
-    `${attackerName} отнял у тебя Тёмную пещеру (атака ${atk} против защиты ${def}).${dead > 0 ? ` ${dead} × ${deadName} погибли.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} нападающего тоже погибли.` : ""} Твои оставшиеся войска вернулись в лагерь.`,
+    `${attackerName} отнял у тебя Тёмную пещеру (урон ${atk}/раунд vs HP ${def}).${dead > 0 ? ` ${dead} × ${deadName} погибли.` : ""}${winnerDead > 0 ? ` ${winnerDead} × ${winnerDeadName} нападающего тоже погибли.` : ""} Твои оставшиеся войска вернулись в лагерь.`,
   logDungeonGuardianWin: (atk, def, damage, winnerDead) =>
-    `Ты победил Стража пещеры (атака ${atk} против защиты ${def}, урон ${damage}) и теперь занимаешь Тёмную пещеру! Погибло атакующих дронов: ${winnerDead}.`,
+    `Ты победил Стража пещеры (урон ${atk}/раунд vs урон стража ${def}/раунд, всего ${damage}) и теперь занимаешь Тёмную пещеру! Погибло атакующих дронов: ${winnerDead}.`,
   logDungeonGuardianHit: (damage, hp, maxHp, atk, def, winnerDead) =>
-    `Ты ранил Стража пещеры (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${winnerDead}.`,
+    `Ты ранил Стража пещеры (урон ${atk}/раунд vs урон стража ${def}/раунд, всего ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${winnerDead}.`,
   logDungeonGuardianLose: (dead, atk, def, damage, hp, maxHp) =>
-    `Страж пещеры отбил твою атаку (атака ${atk} против защиты ${def}, урон ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${dead}.`,
+    `Страж пещеры отбил твою атаку (урон ${atk}/раунд vs урон стража ${def}/раунд, всего ${damage}) — осталось HP: ${hp}/${maxHp}. Погибло атакующих дронов: ${dead}.`,
   dungeonNotifyPrizeFirst: (amount) =>
     `🏆 <b>Ты на 1-м месте в Тёмной пещере!</b>\nТы удерживал её до закрытия.\n💰 Приз <b>${fmtNum(amount, "ru")} KT</b> на твоём балансе.`,
   dungeonNotifyPrizeKills: (rank, kills, amount) =>
     `⚔️ <b>${rank}-е место в Тёмной пещере!</b>\nТы совершил <b>${kills} убийств</b> за неделю.\n💰 Приз <b>${fmtNum(amount, "ru")} KT</b> на твоём балансе.`,
   dungeonNotifyDisplaced: (attackerName, atk, def, dead, deadName) =>
-    `💥 <b>Тебя выгнали из Тёмной пещеры!</b>\n<b>${escHtml(attackerName)}</b> отнял у тебя пещеру.\n⚔️ Атака <b>${atk}</b> против защиты <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} погибли.` : ""}`,
+    `💥 <b>Тебя выгнали из Тёмной пещеры!</b>\n<b>${escHtml(attackerName)}</b> отнял у тебя пещеру.\n⚔️ Урон <b>${atk}</b>/раунд vs 🛡️ HP <b>${def}</b>${dead > 0 ? `\n💥 ${dead} × ${escHtml(deadName)} погибли.` : ""}`,
   tamperScan: "начало скана во время выполнения операции",
   tamperMine: "начало бурения во время выполнения операции",
   tamperCollect: "забор результата до завершения операции",

@@ -29,8 +29,6 @@ import { wdMinKtForPaidCount } from "./game.js";
 export const INACTIVE_DAYS = 3;
 /** Jeda minimum antar pengingat untuk pemain yang sama. */
 export const NUDGE_COOLDOWN_DAYS = 7;
-/** Tautan Mini App yang disertakan di pesan pengingat. */
-export const MINI_APP_URL = "https://t.me/astra_mining_bot/astra_mining";
 
 /** Persen menuju WD berikutnya yang MASIH KURANG (0 = sudah bisa
  *  WD sekarang). Target = WD pertama 100 KT, WD berikutnya 5.000
@@ -49,12 +47,14 @@ export function wdProgressRemaining(
 
 /** Teks pengingat dalam bahasa pemain (default "id" bila bahasa
  *  tidak dikenal — pemain lama yang belum pernah membuka game
- *  sejak migrasi 0011). Tautan Mini App sama untuk semua bahasa.
- *  `remainingPct` = persen menuju WD yang masih kurang (0 = sudah
- *  bisa WD) — supaya pemain tahu seberapa dekat mereka dengan
- *  penarikan dan semangat kembali. */
+ *  sejak migrasi 0011). TANPA tautan di teks (2026-12-03, owner):
+ *  link hanya ada di tombol "Mainkan" di bawah pesan (tombol itu
+ *  mengikuti bahasa penerima), supaya tidak muncul kartu preview
+ *  tautan di chat pemain. `remainingPct` = persen menuju WD yang
+ *  masih kurang (0 = sudah bisa WD) — supaya pemain tahu seberapa
+ *  dekat mereka dengan penarikan dan semangat kembali. */
 export function nudgeText(lang: Lang = "id", remainingPct = 100): string {
-  return serverStrings(lang).nudgeText(MINI_APP_URL, remainingPct);
+  return serverStrings(lang).nudgeText(remainingPct);
 }
 
 export type NudgeCandidate = {
@@ -153,14 +153,14 @@ export async function runInactiveNudge(
   db: Db,
   opts: {
     now?: Date;
-    send?: (chatId: number, text: string) => Promise<boolean>;
+    send?: (chatId: number, text: string, lang?: Lang) => Promise<boolean>;
   } = {},
 ): Promise<{ sent: number; skipped: number }> {
   const now = opts.now ?? new Date();
   const send =
     opts.send ??
-    ((chatId: number, text: string) =>
-      sendTelegramMessage({ chatId, text, parseMode: "HTML" }));
+    ((chatId: number, text: string, lang?: Lang) =>
+      sendTelegramMessage({ chatId, text, parseMode: "HTML", lang }));
   const candidates = await selectNudgeCandidates(db, now);
   let sent = 0;
   let skipped = 0;
@@ -173,6 +173,7 @@ export async function runInactiveNudge(
           c.language,
           wdProgressRemaining(c.ktBalance, c.paidWdCount),
         ),
+        c.language,
       );
     } catch {
       ok = false;
