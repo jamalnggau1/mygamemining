@@ -1556,6 +1556,7 @@ export function App() {
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-xs font-bold">{vein?.name ?? ""} · {t("veinOccupied", { name: occupierName })}</p>
                                 <p className="text-[11px] leading-tight text-[var(--dim)]">{t("pvpEncounterTroops", { defLevel: enc.defenseLevel, defCount: enc.defenseCount, attLevel: data.pvp.troops.attack.level, attCount: data.pvp.troops.attack.count })}</p>
+                                {typeof enc.jobEndsAt === "number" && (<p className="text-[11px] font-bold leading-tight text-red-300">{t("pvpMineEndsIn", { dur: fmtDur(Math.max(0, Math.floor((enc.jobEndsAt - Date.now()) / 1000))) })}</p>)}
                                 {shielded && (<p className="text-[11px] font-bold leading-tight text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(enc.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>)}
                               </div>
                               <button type="button" onClick={() => startDuel(enc)} disabled={pvpAttack.isPending || shielded} className="btn-press shrink-0 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
@@ -1598,12 +1599,13 @@ export function App() {
                                 </p>
                                 <p className="text-xs text-[var(--dim)]">{t("veinValue", { kt: fmt(v.qty * (data.ores.find((o) => o.id === v.oreId)?.sellPrice ?? 0)) })}</p>
                               </div>
-                              {v.mined && (<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300"><CheckIcon size={12} /> {t("veinMined")}</span>)}
+                              {v.mined && (<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300"><CheckIcon size={12} /> {v.depleted ? t("veinDepleted") : t("veinMined")}</span>)}
                               {!v.mined && occupier && (<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-500/20 border border-red-500/40 px-2 py-0.5 text-[11px] font-bold text-red-300"><LockIcon size={12} /> {t("veinOccupied", { name: occupierName ?? "" })}</span>)}
                             </div>
                             {!v.mined && occupier ? (
                               <>
                                 <p className="mt-2 text-xs font-bold">{t("pvpEncounterTroops", { defLevel: occupier.defenseLevel, defCount: occupier.defenseCount, attLevel: data.pvp.troops.attack.level, attCount: data.pvp.troops.attack.count })}</p>
+                                {typeof occupier.jobEndsAt === "number" && (<p className="mt-0.5 text-xs font-bold text-red-300">{t("pvpMineEndsIn", { dur: fmtDur(Math.max(0, Math.floor((occupier.jobEndsAt - Date.now()) / 1000))) })}</p>)}
                                 {isShielded(occupier) && (
                                   <p className="mt-0.5 text-xs font-bold text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(occupier.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>
                                 )}
@@ -1654,6 +1656,7 @@ export function App() {
                       <p className="mt-1 text-xs font-bold">
                         {t("pvpEncounterTroops", { defLevel: enc.defenseLevel, defCount: enc.defenseCount, attLevel: data.pvp.troops.attack.level, attCount: data.pvp.troops.attack.count })}
                       </p>
+                      {typeof enc.jobEndsAt === "number" && (<p className="mt-1 text-xs font-bold text-red-300">{t("pvpMineEndsIn", { dur: fmtDur(Math.max(0, Math.floor((enc.jobEndsAt - Date.now()) / 1000))) })}</p>)}
                       {shielded && (
                         <p className="mt-1 text-xs font-bold text-amber-300">{t("pvpDefenderShielded", { dur: fmtDur(Math.max(0, Math.floor((new Date(enc.shieldUntil!).getTime() - Date.now()) / 1000))) })}</p>
                       )}
@@ -2551,6 +2554,7 @@ function HangarTab({ data, onTrain, onCollectTraining, onCancelTraining, trainin
                 <span className="shrink-0 text-xs text-[var(--dim)]">{t("labTroopLevel", { level: tr.state.level })}</span>
               </div>
               <p className="mt-0.5 text-xs font-bold text-[var(--dim)]">{tr.state.stats ? t("labTroopStats", { atk: tr.state.stats.atk, def: tr.state.stats.def, hp: tr.state.stats.hp, spd: tr.state.stats.spd }) : ""}</p>
+              {tr.kind === "attack" && tr.state.stats && typeof tr.state.stats.lootPct === "number" && (<p className="mt-0.5 text-xs font-bold text-amber-300">{t("labTroopLoot", { pct: Math.round(tr.state.stats.lootPct * 100) })}</p>)}
               <ExpandableText className="mt-1 text-sm text-[var(--dim)]">{tr.desc}</ExpandableText>
             </div>
           </div>

@@ -763,6 +763,11 @@ type Vein = {
   qty: number;
   richness: number; // 45..98 percent; >= 85 yields a +1 bonus unit
   mined: boolean;
+  /** Habis ditambang penghuni (2026-12-03, model global): urat
+   *  kosong — tidak bisa dibor lagi, tapi TIDAK menghalangi
+   *  selesaikan ekspedisi (mined=true, jadi syarat "semua urat
+   *  ditambang" tetap terpenuhi). */
+  depleted?: boolean;
 };
 
 type Expedition = {
@@ -1635,10 +1640,11 @@ async function payReferralRewardIfPending(
 //     ekspedisi selesai (semua urat dibor), di map mana pun.
 //   - Yang diserang tidak harus online — pertahanannya dihitung
 //     otomatis dari pasukannya.
-//   - PvP TIDAK menciptakan KT (rampasan = transfer; kekalahan =
-//     penghancuran). Satu-satunya pengecualian: rampasan dari
-//     Perompak NPC (cadangan bila tidak ada pemain layak diserang)
-//     adalah faucet kecil, dibatasi cooldown serangan + peluang
+//   - PvP TIDAK menciptakan KT (rampasan = transfer). Kekalahan
+//     tidak lagi menghancurkan bijih (2026-12-03, owner: kalah
+//     serang biayanya pasukan saja). Satu-satunya pengecualian
+//     faucet: rampasan dari Perompak NPC (cadangan bila tidak ada
+//     pemain layak diserang) adalah faucet kecil, dibatasi peluang
 //     pertemuan.
 
 // Peluang bertemu penambang lain saat scan selesai, per peta
@@ -1671,15 +1677,21 @@ export const AMBUSH_ATTACK_MAX_FRAC = 0.9;
 // tetap ada selama pemain masih di asteroid ini — menang serang /
 // pergi / scan / asteroid / peta berikutnya yang menghapusnya.
 export const PVP_SHIELD_MS = 60 * 60 * 1000;
-// Pemenang merampas 15% hasil tambang si kalah (per jenis mineral,
-// dibulatkan ke bawah, dipindah sebagai unit bijih).
+// Model global (2026-12-03, owner — peta itu dunia bersama):
+// penghuni = pemain yang SEDANG mengebor urat itu secara live.
+// Tidak ada lagi jendela kabur 3 menit — yang mengikat adalah
+// bor si bertahan sendiri. Perompak NPC tidak punya bor nyata,
+// jadi dia dapat jendela bor sintetis 3 menit; penawaran lama
+// tanpa bor tertaut juga diberi tenggang 3 menit saat pertama
+// dibaca (bukan dihapus mendadak).
+export const PVP_NPC_DRILL_MS = 3 * 60 * 1000;
+// Rampasan kargo lawan saat MENANG serang (per jenis mineral,
+// dibulatkan ke bawah, dipindah sebagai unit bijih) — 15% adalah
+// tarif LAMA (flat, semua level). Sejak 2026-12-03 tarifnya
+// mengikuti level Serbu penyerang (troopLootPct: Lv1 0%, Lv2 3%,
+// Lv3 6%, Lv4 9%, Lv5 12%); 15% ini TETAP dipakai Perompak NPC
+// (haul tetap) dan penyergapan saat mining (Perompak menyerang).
 export const PVP_STEAL_PCT = 0.15;
-// Penyerang yang kalah kehilangan 10% hasil tambangnya sendiri —
-// DIHANCURKAN dalam pertempuran (bukan dipindah), jadi ini KT sink.
-export const PVP_LOSER_LOSS_PCT = 0.1;
-// Lawan hanya layak dipilih bila setidaknya satu jenis bijihnya
-// ≥7 unit — 15% dari 7 baru menghasilkan ≥1 unit rampasan.
-const PVP_MIN_LOOT_QTY = 7;
 
 // Pasukan: dua jenis, dibayar pakai KT yang sama dengan saldo WD
 // (SATU mata uang — itu dilemanya). Sejak 2026-11-25 (pilihan B):
@@ -1727,21 +1739,26 @@ export const RESEARCH_BASE_SECONDS = 10800; // 3 jam × level target (owner 2026
 // Serbu: ATK besar, HP kecil, SPD tinggi. Perisai: DEF besar, HP
 // besar, SPD rendah. Level menaikkan SEMUA statistik — melawan
 // level yang lebih tinggi mati lebih cepat (2026-12-03, owner).
-export type TroopStats = { atk: number; def: number; hp: number; spd: number };
+// lootPct (2026-12-03, owner — statistik ke-5 "Rampas"): persen
+// kargo si kalah yang dirampas bila MENANG serang — mengikuti
+// level Serbu penyerang. Lv1 = 0 (cuma hasil urat yang dibor);
+// Lv2 3%, Lv3 6%, Lv4 9%, Lv5 12% (naik 3% tiap level, tetap di
+// bawah tarif lama 15%). Perisai tidak merampas (dia bertahan).
+export type TroopStats = { atk: number; def: number; hp: number; spd: number; lootPct: number };
 export const TROOP_STATS: Record<TroopKind, Record<number, TroopStats>> = {
   attack: {
-    1: { atk: 10, def: 2, hp: 20, spd: 12 },
-    2: { atk: 12, def: 2, hp: 24, spd: 13 },
-    3: { atk: 14, def: 3, hp: 28, spd: 14 },
-    4: { atk: 16, def: 3, hp: 32, spd: 15 },
-    5: { atk: 18, def: 4, hp: 36, spd: 16 },
+    1: { atk: 10, def: 2, hp: 20, spd: 12, lootPct: 0 },
+    2: { atk: 12, def: 2, hp: 24, spd: 13, lootPct: 0.03 },
+    3: { atk: 14, def: 3, hp: 28, spd: 14, lootPct: 0.06 },
+    4: { atk: 16, def: 3, hp: 32, spd: 15, lootPct: 0.09 },
+    5: { atk: 18, def: 4, hp: 36, spd: 16, lootPct: 0.12 },
   },
   defense: {
-    1: { atk: 4, def: 6, hp: 40, spd: 8 },
-    2: { atk: 5, def: 8, hp: 48, spd: 8 },
-    3: { atk: 6, def: 10, hp: 56, spd: 9 },
-    4: { atk: 7, def: 12, hp: 64, spd: 9 },
-    5: { atk: 8, def: 14, hp: 72, spd: 10 },
+    1: { atk: 4, def: 6, hp: 40, spd: 8, lootPct: 0 },
+    2: { atk: 5, def: 8, hp: 48, spd: 8, lootPct: 0 },
+    3: { atk: 6, def: 10, hp: 56, spd: 9, lootPct: 0 },
+    4: { atk: 7, def: 12, hp: 64, spd: 9, lootPct: 0 },
+    5: { atk: 8, def: 14, hp: 72, spd: 10, lootPct: 0 },
   },
 };
 
@@ -1763,6 +1780,13 @@ export function troopDps(count: number, kind: TroopKind, level: number): number 
 export function troopHpPool(count: number, kind: TroopKind, level: number): number {
   if (count <= 0) return 0;
   return count * troopStats(kind, level).hp;
+}
+
+/** Persen kargo si kalah yang dirampas pemenang serang (2026-12-03,
+ *  owner): mengikuti level Serbu penyerang — Lv1 0% (cuma hasil
+ *  urat), Lv2 3%, Lv3 6%, Lv4 9%, Lv5 12%. */
+export function troopLootPct(kind: TroopKind, level: number): number {
+  return troopStats(kind, level).lootPct;
 }
 
 export type TroopKind = "attack" | "defense";
@@ -2490,8 +2514,11 @@ export const NPC_PIRATE_HAUL: Record<string, number> = {
  *  NPC. veinIndex = urat yang DIKUNCI penghuni ini (2026-12-03,
  *  owner: "menduduki" harus nyata — urat lain tetap bebas dibor);
  *  null = penawaran lama sebelum rework (tanpa kunci, tetap bisa
- *  diserang). TIDAK ADA lagi kedaluwarsa 10 menit — tantangan tetap
- *  ada selama pemain masih di asteroid ini. */
+ *  diserang). jobStartedAt/jobEndsAt = bor si bertahan yang sedang
+ *  jalan (model global 2026-12-03: selesai = urat habis, batal =
+ *  urat terbuka utuh; NPC pakai jendela sintetis 3 menit; null =
+ *  penawaran lama, diberi bor sintetis 3 menit saat pertama kali
+ *  dibaca). */
 export type PvpEncounter = {
   defenderPlayerId: number | null;
   defenderName: string | null;
@@ -2502,6 +2529,22 @@ export type PvpEncounter = {
   /** Level Drone Perisai si bertahan — untuk gambar drone di animasi
    *  duel (2026-12-02). NPC = 1. */
   defenseLevel: number;
+  /** Bor si bertahan yang sedang jalan saat penawaran dibuat
+   *  (model global 2026-12-03): ms epoch mulai/selesai bornya.
+   *  Perompak NPC pakai jendela bor sintetis 3 menit; null =
+   *  penawaran lama sebelum model ini (diberi tenggang 3 menit
+   *  saat pertama dibaca). Klien menampilkan jobEndsAt sebagai
+   *  "Selesai mining dalam …" — bukan lagi hitung mundur kabur. */
+  jobStartedAt: number | null;
+  jobEndsAt: number | null;
+  /** Jendela bor ini SINTETIS (bukan bor nyata si bertahan):
+   *  Perompak NPC, atau penawaran lama yang diberi tenggang.
+   *  Resolve tidak memeriksa job si bertahan untuk yang ini —
+   *  hanya jendelanya (lewat = selesai mining, urat habis).
+   *  Tanpa penanda ini, penawaran lama yang baru diberi tenggang
+   *  akan gugur sebagai "pergi" di resolve berikutnya (job si
+   *  bertahan memang tidak ada). */
+  jobSynthetic: boolean;
   veinIndex: number | null;
   zoneIndex: number;
 };
@@ -2529,6 +2572,18 @@ function parseEncounters(raw: string | null): PvpEncounter[] {
         defenderName: typeof v.defenderName === "string" ? v.defenderName : null,
         defenseCount: typeof v.defenseCount === "number" ? v.defenseCount : 1,
         defenseLevel: typeof v.defenseLevel === "number" ? v.defenseLevel : 1,
+        jobStartedAt:
+          typeof (v as Partial<PvpEncounter>).jobStartedAt === "number"
+            ? (v as Partial<PvpEncounter>).jobStartedAt!
+            : null,
+        jobEndsAt:
+          typeof (v as Partial<PvpEncounter>).jobEndsAt === "number"
+            ? (v as Partial<PvpEncounter>).jobEndsAt!
+            : null,
+        jobSynthetic:
+          typeof (v as Partial<PvpEncounter>).jobSynthetic === "boolean"
+            ? (v as Partial<PvpEncounter>).jobSynthetic!
+            : false,
         veinIndex: typeof v.veinIndex === "number" ? v.veinIndex : null,
         zoneIndex: typeof v.zoneIndex === "number" ? v.zoneIndex : 0,
       });
@@ -2541,7 +2596,10 @@ function parseEncounters(raw: string | null): PvpEncounter[] {
 
 /** Bentuk penawaran yang dikirim ke klien (tanpa id internal).
  *  shieldUntil = kapan perisai si bertahan habis (null = tidak
- *  kebal / NPC) — klien menonaktifkan tombol Serang selama itu. */
+ *  kebal / NPC) — klien menonaktifkan tombol Serang selama itu.
+ *  jobEndsAt = kapan bor si bertahan selesai (epoch ms, null =
+ *  penawaran lama) — klien menampilkan "Selesai mining dalam …"
+ *  sebagai hitung mundur bor yang sedang jalan. */
 function toClientEncounter(
   enc: PvpEncounter,
   shieldUntil: string | null,
@@ -2552,6 +2610,7 @@ function toClientEncounter(
   defenseCount: number;
   defenseLevel: number;
   shieldUntil: string | null;
+  jobEndsAt: number | null;
 } {
   return {
     veinIndex: enc.veinIndex,
@@ -2560,7 +2619,121 @@ function toClientEncounter(
     defenseCount: enc.defenseCount,
     defenseLevel: enc.defenseLevel,
     shieldUntil,
+    jobEndsAt: enc.jobEndsAt,
   };
+}
+
+/** Menyelesaikan pendudukan yang bor-nya sudah berakhir (model
+ *  global 2026-12-03): penghuni = pemain yang SEDANG mengebor
+ *  urat itu secara live, jadi yang mengikat adalah bor si
+ *  bertahan — bukan timer. Untuk tiap penawaran:
+ *  - bor si bertahan masih jalan (job yang sama, belum selesai)
+ *    → penawaran tetap live;
+ *  - bor selesai (jobEndsAt lewat) → dia SELESAI mining: urat
+ *    HABIS (mined=true + depleted=true — tidak menghalangi
+ *    selesaikan ekspedisi) + log "selesai mining";
+ *  - bor berhenti sebelum selesai (job hilang/diganti sebelum
+ *    jobEndsAt) → dia MENINGGALKAN tambang: urat tetap utuh dan
+ *    terbuka lagi + log "meninggalkan";
+ *  - Perompak NPC: jendela bor sintetis — lewat = selesai mining
+ *    (urat habis), tidak ada "pergi";
+ *  - penawaran lama tanpa bor tertaut: diberi bor sintetis 3
+ *    menit (tenggang) saat pertama dibaca, bukan dihapus mendadak.
+ *  Mengembalikan penawaran yang masih live, yang gugur beserta
+ *  alasannya, dan ekspedisi (mungkin sudah berubah karena urat
+ *  yang habis). Dipanggil di getGameState, pvpAttack, dan
+ *  startMine — tiga tempat yang membaca penawaran. */
+async function resolveOccupations(
+  db: Db,
+  p: PlayerRow,
+  exp: Expedition | null,
+  nowMs: number,
+  lang: Lang,
+): Promise<{
+  live: PvpEncounter[];
+  dropped: { enc: PvpEncounter; reason: "depleted" | "left" }[];
+  exp: Expedition | null;
+}> {
+  const raw = parseEncounters(p.pvpEncounter);
+  if (raw.length === 0) return { live: [], dropped: [], exp };
+  const S = serverStrings(lang);
+  const live: PvpEncounter[] = [];
+  const dropped: { enc: PvpEncounter; reason: "depleted" | "left" }[] = [];
+  let encountersChanged = false;
+  for (const enc of raw) {
+    if (enc.jobStartedAt == null || enc.jobEndsAt == null) {
+      // Penawaran lama (dibuat sebelum model live): jangan langsung
+      // dihapus — beri bor sintetis 3 menit yang baru (dan tandai
+      // sintetis, supaya resolve berikutnya tidak memeriksa job
+      // si bertahan yang memang tidak ada).
+      enc.jobStartedAt = nowMs;
+      enc.jobEndsAt = nowMs + PVP_NPC_DRILL_MS;
+      enc.jobSynthetic = true;
+      encountersChanged = true;
+      live.push(enc);
+      continue;
+    }
+    if (enc.defenderPlayerId === null || enc.jobSynthetic) {
+      // NPC atau penawaran lama (tenggang sintetis): jendela bor
+      // sintetis — selesai = urat habis.
+      if (enc.jobEndsAt <= nowMs) {
+        dropped.push({ enc, reason: "depleted" });
+        encountersChanged = true;
+      } else {
+        live.push(enc);
+      }
+      continue;
+    }
+    const defenderRow = await loadPlayerRowOrNull(db, enc.defenderPlayerId);
+    const job = defenderRow ? parseJob(defenderRow.job) : null;
+    const sameJob =
+      job !== null &&
+      job.kind === "mine" &&
+      job.startedAt === enc.jobStartedAt &&
+      job.endsAt === enc.jobEndsAt;
+    if (sameJob && job.endsAt > nowMs) {
+      live.push(enc); // Masih mengebor — pendudukan live.
+      continue;
+    }
+    // Bor tertaut sudah berakhir: selesai (habis) atau dibatalkan
+    // sebelum selesai (ditinggalkan).
+    dropped.push({
+      enc,
+      reason: enc.jobEndsAt <= nowMs ? "depleted" : "left",
+    });
+    encountersChanged = true;
+  }
+  if (encountersChanged) {
+    await db
+      .update(schema.player)
+      .set({ pvpEncounter: JSON.stringify(live) })
+      .where(eq(schema.player.id, p.id));
+  }
+  let expChanged = false;
+  for (const { enc, reason } of dropped) {
+    const name =
+      enc.defenderName ??
+      (enc.defenderPlayerId === null ? S.pvpPirate : S.pvpUnknownMiner);
+    const vein = enc.veinIndex != null ? exp?.veins[enc.veinIndex] : undefined;
+    const veinName = vein ? oreNameById(vein.oreId, lang) : null;
+    if (reason === "depleted") {
+      if (vein && !vein.mined) {
+        vein.mined = true;
+        vein.depleted = true;
+        expChanged = true;
+      }
+      await logActivity(db, p.id, "pvp_attack", S.logPvpVeinDepleted(name, veinName), null);
+    } else {
+      await logActivity(db, p.id, "pvp_attack", S.logPvpOccupantLeft(name, veinName), null);
+    }
+  }
+  if (expChanged && exp) {
+    await db
+      .update(schema.player)
+      .set({ expedition: JSON.stringify(exp) })
+      .where(eq(schema.player.id, p.id));
+  }
+  return { live, dropped, exp };
 }
 
 /** Antrean latih + riset tersimpan sebagai JSON di player (pola yang
@@ -2790,60 +2963,89 @@ export async function findPvpDefenders(
   username: string | null;
   defenseCount: number;
   defenseLevel: number;
+  jobStartedAt: number;
+  jobEndsAt: number;
 }[]> {
+  // Model global (2026-12-03): penghuni = pemain yang SEDANG
+  // mengebor urat secara live. Syaratnya: tidak dilindungi, punya
+  // job BOR yang masih jalan (scan tidak dihitung). Kargo TIDAK
+  // lagi syarat — sejak rampasan kargo mengikuti level Serbu,
+  // pemain tanpa kargo pun layak jadi penghuni (hasil uratnya yang
+  // jadi rampasan). Syarat lama ≥7 unit satu jenis bijih dihapus.
   const candidates = await db
-    .select({ playerId: schema.inventory.playerId })
-    .from(schema.inventory)
-    .innerJoin(schema.player, eq(schema.player.id, schema.inventory.playerId))
+    .select({
+      playerId: schema.player.id,
+      username: schema.player.username,
+      job: schema.player.job,
+    })
+    .from(schema.player)
     .where(
       and(
-        gte(schema.inventory.qty, PVP_MIN_LOOT_QTY),
         sql`${schema.player.id} <> ${attackerId}`,
         sql`(${schema.player.pvpShieldUntil} IS NULL OR ${schema.player.pvpShieldUntil} < now())`,
+        sql`${schema.player.job} IS NOT NULL`,
       ),
     )
     .limit(50);
-  const ids = [...new Set(candidates.map((c) => c.playerId))];
-  if (ids.length === 0) return [];
+  const mining: {
+    playerId: number;
+    username: string | null;
+    jobStartedAt: number;
+    jobEndsAt: number;
+  }[] = [];
+  for (const c of candidates) {
+    const job = parseJob(c.job);
+    if (job && job.kind === "mine" && job.endsAt > Date.now()) {
+      mining.push({
+        playerId: c.playerId,
+        username: c.username,
+        jobStartedAt: job.startedAt,
+        jobEndsAt: job.endsAt,
+      });
+    }
+  }
+  if (mining.length === 0) return [];
   // Acak urutan kandidat (Fisher–Yates dengan rand yang bisa
   // di-inject di tes), lalu ambil sampai 2.
-  for (let i = ids.length - 1; i > 0; i--) {
+  for (let i = mining.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
-    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    [mining[i], mining[j]] = [mining[j]!, mining[i]!];
   }
-  const picked = ids.slice(0, 2);
+  const picked = mining.slice(0, 2);
   const out: {
     playerId: number;
     username: string | null;
     defenseCount: number;
     defenseLevel: number;
+    jobStartedAt: number;
+    jobEndsAt: number;
   }[] = [];
-  for (const id of picked) {
-    const target = await loadPlayerRowOrNull(db, id);
-    if (!target) continue;
-    const troops = await loadTroops(db, id);
+  for (const cand of picked) {
+    const troops = await loadTroops(db, cand.playerId);
     out.push({
-      playerId: id,
-      username: target.username,
+      playerId: cand.playerId,
+      username: cand.username,
       defenseCount: troops.defense.count,
       defenseLevel: troops.defense.level,
+      jobStartedAt: cand.jobStartedAt,
+      jobEndsAt: cand.jobEndsAt,
     });
   }
   return out;
 }
 
 /** Pertemuan saat scan selesai (2026-12-03, owner — rework
- *  "menduduki"): tiap penghuni MENGUNCI 1 urat (urat lain tetap
- *  bebas dibor). Cari pemain yang tidak dilindungi DULU, tanpa
- *  lempar dadu — bila ada, sampai 2 pemain langsung jadi penghuni
- *  (tiap-tiap mengunci 1 urat acak yang berbeda). Bila tidak ada
- *  pemain yang layak, baru lempar dadu persen (peta 1 = 0%, tidak
- *  pernah) — kena = Perompak NPC mengunci 1 urat, tidak kena =
- *  tidak ada pertemuan. TIDAK ADA lagi kedaluwarsa 10 menit:
- *  penawaran disimpan di baris penyerang dan tetap ada selama
- *  pemain masih di asteroid ini (menang serang / pergi yang
- *  menghapusnya). `rand` bisa di-inject di tes supaya
- *  deterministik. */
+ *  "menduduki" + model global): tiap penghuni MENGUNCI 1 urat
+ *  (urat lain tetap bebas dibor). Cari pemain yang SEDANG
+ *  MENGEBOR dulu, tanpa lempar dadu — bila ada, sampai 2 pemain
+ *  langsung jadi penghuni (tiap-tiap mengunci 1 urat acak yang
+ *  berbeda), dan penawaran MENGIKAT bornya (jobStartedAt/
+ *  jobEndsAt): selama bor itu jalan, pendudukan live; selesai =
+ *  urat habis; dibatalkan = urat terbuka utuh. Bila tidak ada
+ *  pemain yang sedang mengebor, baru lempar dadu persen (peta 1
+ *  = 0%, tidak pernah) — kena = Perompak NPC mengunci 1 urat
+ *  dengan jendela bor sintetis 3 menit, tidak kena = tidak ada
+ *  pertemuan. `rand` bisa di-inject di tes supaya deterministik. */
 export async function rollPvpEncounters(
   db: Db,
   attacker: PlayerRow,
@@ -2861,6 +3063,7 @@ export async function rollPvpEncounters(
     [veinPool[i], veinPool[j]] = [veinPool[j]!, veinPool[i]!];
   }
   const encounters: PvpEncounter[] = [];
+  const nowMs = Date.now();
   if (defenders.length > 0) {
     for (let i = 0; i < defenders.length; i++) {
       const defender = defenders[i]!;
@@ -2869,6 +3072,10 @@ export async function rollPvpEncounters(
         defenderName: defender.username,
         defenseCount: defender.defenseCount,
         defenseLevel: defender.defenseLevel,
+        // Tautkan bor si bertahan yang sedang jalan.
+        jobStartedAt: defender.jobStartedAt,
+        jobEndsAt: defender.jobEndsAt,
+        jobSynthetic: false,
         veinIndex: veinPool[i] ?? null,
         zoneIndex: zoneIdx,
       });
@@ -2879,6 +3086,10 @@ export async function rollPvpEncounters(
       defenderName: null,
       defenseCount: NPC_PIRATE_TROOPS.count,
       defenseLevel: NPC_PIRATE_TROOPS.level,
+      // NPC tidak punya bor nyata — jendela sintetis 3 menit.
+      jobStartedAt: nowMs,
+      jobEndsAt: nowMs + PVP_NPC_DRILL_MS,
+      jobSynthetic: true,
       veinIndex: veinPool[0] ?? null,
       zoneIndex: zoneIdx,
     });
@@ -2988,7 +3199,7 @@ export async function resolveDueAmbush(
   // yang mundur. Pemenang pun bisa berdarah (korban dari HP).
   const shieldStats = troopStats("defense", troops.defense.level);
   const battle = simulateBattle(
-    { count: 1, kind: "attack", level: 1, stats: { atk: npcPower, def: 0, hp: npcPower * 2, spd: 10 } },
+    { count: 1, kind: "attack", level: 1, stats: { atk: npcPower, def: 0, hp: npcPower * 2, spd: 10, lootPct: 0 } },
     { count: troops.defense.count, kind: "defense", level: troops.defense.level },
   );
   const defended = battle.winner === "b";
@@ -3736,6 +3947,7 @@ export const gameActions = {
             richness: z.number(),
             hardness: z.number(),
             mined: z.boolean(),
+            depleted: z.boolean(),
             durationSec: z.number(),
             energyCost: z.number(),
           }),
@@ -3902,6 +4114,7 @@ export const gameActions = {
             defenseCount: z.number(),
             defenseLevel: z.number(),
             shieldUntil: z.string().nullable(),
+            jobEndsAt: z.number().nullable(),
           }),
         ),
       }),
@@ -4068,6 +4281,20 @@ export const gameActions = {
         )
         .orderBy(desc(schema.premiumOrders.id))
         .limit(20);
+      // PvP: pendudukan yang bor-nya sudah berakhir diselesaikan
+      // DULU — supaya entri log "selesai mining"/"meninggalkan"
+      // ikut terbaca di activity bawah (getGameState adalah tempat
+      // resolusi berbasis waktu, seperti penyergapan). resolve
+      // mengembalikan ekspedisi yang mungkin sudah berubah (urat
+      // yang habis) — objek yang sama, jadi `exp` di bawah sudah
+      // yang terbaru.
+      const { live: pvpEncountersRaw } = await resolveOccupations(
+        db,
+        p,
+        exp,
+        Date.now(),
+        lang,
+      );
       const actRows = await db
         .select()
         .from(schema.activity)
@@ -4077,10 +4304,8 @@ export const gameActions = {
       const wdPaidCount = await countPaidWithdrawals(db, p.id);
       const wdMinKt = wdMinKtForPaidCount(wdPaidCount);
       const adStats = await getAdStats(db, p.id);
-      // PvP: pasukan + penawaran pertemuan (tanpa kedaluwarsa —
-      // tetap ada selama pemain masih di asteroid ini).
+      // PvP: pasukan + penawaran pertemuan.
       const troops = await loadTroops(db, p.id);
-      const pvpEncountersRaw = parseEncounters(p.pvpEncounter);
       // Perisai tiap bertahan dibaca dari barisnya sendiri (bisa
       // berubah sejak penawaran dibuat) — klien menonaktifkan
       // tombol Serang selama perisai itu masih berlaku.
@@ -4366,6 +4591,7 @@ export const gameActions = {
                   richness: v.richness,
                   hardness: ore?.hardness ?? 1,
                   mined: v.mined,
+                  depleted: v.depleted ?? false,
                   durationSec: mineDurationSec(v, exp, levels, premium, hasDualDrill(p)),
                   energyCost: mineEnergyCost(v, exp),
                 };
@@ -4593,8 +4819,20 @@ export const gameActions = {
       if (vein.mined) return fail(S.errVeinMined);
       // Urat terkunci (2026-12-03): penghuni mengunci uratnya —
       // bor ditolak; urat baru bisa dibor bila penghuni kalah
-      // diserang (dipulangkan) atau pemain pergi dari asteroid.
-      const occupier = parseEncounters(p.pvpEncounter).find(
+      // diserang (dipulangkan), selesai mining (urat habis), atau
+      // pemain pergi dari asteroid. Resolve dulu supaya urat yang
+      // penghuninya sudah selesai/pergi bisa langsung dibor —
+      // dan bila urat ini justru HABIS saat resolve, tolak
+      // (vein adalah referensi yang sama, jadi mutasinya terlihat).
+      const { live: liveEncounters } = await resolveOccupations(
+        db,
+        p,
+        exp,
+        Date.now(),
+        lang,
+      );
+      if (vein.mined) return fail(S.errVeinMined);
+      const occupier = liveEncounters.find(
         (e) => e.veinIndex === args.veinIndex,
       );
       if (occupier) {
@@ -5391,7 +5629,7 @@ export const gameActions = {
 
   pvpAttack: defineGameAction({
     description:
-      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC round-by-round battle (2026-12-03, troop stats): each round every drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender. A side whose HP reaches 30% retreats (loses, but survivors go home); the winner also loses troops from HP lost. The winner steals 15% of the loser's unsold ore (per ore type, rounded down); an attacker who loses destroys 10% of their own unsold ore. WIN: the guard is sent home and the vein unlocks. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour. Fighting never advances sector progress.",
+      "Attacks the miner guarding one locked vein (veinIndex — the encounter's locked vein; null = legacy offer without a locked vein). DETERMINISTIC round-by-round battle (2026-12-03, troop stats): each round every drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender. A side whose HP reaches 30% retreats (loses, but survivors go home); the winner also loses troops from HP lost. WIN: the winner loots the vein portion the guard already drilled (floor(qty × drill progress)) and CONTINUES drilling the remainder, the guard's drill is cancelled and he is sent home, and the winner also loots a share of the guard's unsold cargo — 0% at Serbu Lv1, 3% Lv2, 6% Lv3, 9% Lv4, 12% Lv5 (per ore type, rounded down; the NPC pirate's fixed haul is looted at 15%). An attacker who loses pays only in troops (no ore is destroyed since 2026-12-03) and the defender takes nothing from the attacker. LOSE: the guard stays and the vein stays locked. After the battle the defender is immune for 1 hour. Fighting never advances sector progress.",
     request: z.object({ veinIndex: z.number().int().min(0).nullable() }),
     response: resultShape.extend({
       won: z.boolean(),
@@ -5416,6 +5654,10 @@ export const gameActions = {
       const lang = session.lang;
       const S = serverStrings(lang);
       const p = await loadPlayer(db, session);
+      // Satu "sekarang" untuk seluruh handler — resolve dan hitung
+      // progres bor memakai angka yang sama, supaya progres bor
+      // yang masih live tidak pernah mencapai 1 di sini.
+      const nowMs = Date.now();
       const fail = (error: string) => ({
         ok: false, error, won: false, attackerPower: 0, defenderPower: 0,
         defenderName: null as string | null, isNpc: false,
@@ -5428,9 +5670,30 @@ export const gameActions = {
           defLost: number;
         } | null,
       });
-      const encounters = parseEncounters(p.pvpEncounter);
+      // Resolve dulu: penghuni yang bor-nya sudah berakhir tidak
+      // bisa diserang lagi — yang menyerang "hantu" ditolak dengan
+      // pesan sesuai alasannya (selesai mining = urat habis, atau
+      // pergi = urat sudah bisa dibor), bukan "tidak ada penawaran".
+      const exp = parseExpedition(p.expedition);
+      const { live: encounters, dropped } = await resolveOccupations(
+        db,
+        p,
+        exp,
+        nowMs,
+        lang,
+      );
       const enc = encounters.find((e) => e.veinIndex === args.veinIndex) ?? null;
-      if (!enc) return fail(S.errPvpNoEncounter);
+      if (!enc) {
+        const droppedEnc = dropped.find((d) => d.enc.veinIndex === args.veinIndex);
+        if (droppedEnc) {
+          return fail(
+            droppedEnc.reason === "depleted"
+              ? S.errPvpDepleted
+              : S.errPvpLeft,
+          );
+        }
+        return fail(S.errPvpNoEncounter);
+      }
       const now = new Date();
       // Pasukan penyerang saat ini + pasukan bertahan lawan DIHITUNG
       // ULANG dari pasukannya saat ini (bisa berubah sejak penawaran
@@ -5554,17 +5817,94 @@ export const gameActions = {
       let loot: HaulItem[] = [];
       let lootKt = 0;
       if (won) {
-        loot = takeFromHaul(defenderHaul, PVP_STEAL_PCT);
-        lootKt = haulKtValue(loot);
+        // MENANG (model global 2026-12-03): rampas bagian urat
+        // yang SUDAH dibor si bertahan + LANJUTKAN sisanya + usir
+        // dia dari sana. Bagian urat = floor(qty × progres bor)
+        // — tersedia di SEMUA level Serbu (itulah rampasan
+        // utamanya). Kargo dirampas HANYA bila Serbu penyerang
+        // Lv2+ (Lv1 0%, Lv2 3%, Lv3 6%, Lv4 9%, Lv5 12%).
+        // Perompak NPC tidak mengebor sungguhan: bagian uratnya
+        // mengikuti jendela bor sintetis 3 menit, rampasan kargo
+        // tetap 15% dari haul tetapnya.
+        let veinLootKt = 0;
+        let cargoLootKt = 0;
+        const veinLoot: HaulItem[] = [];
+        const vein = enc.veinIndex != null ? exp?.veins[enc.veinIndex] : undefined;
+        if (
+          vein && !vein.mined &&
+          enc.jobStartedAt != null && enc.jobEndsAt != null &&
+          enc.jobEndsAt > enc.jobStartedAt
+        ) {
+          const progress = Math.min(
+            1,
+            Math.max(0, (nowMs - enc.jobStartedAt) / (enc.jobEndsAt - enc.jobStartedAt)),
+          );
+          const drilledQty = Math.floor(vein.qty * progress);
+          if (drilledQty > 0) {
+            veinLoot.push({ oreId: vein.oreId, qty: drilledQty });
+            veinLootKt = haulKtValue(veinLoot);
+            // Sisanya dilanjutkan korban: qty urat berkurang
+            // (bor berikutnya lebih singkat, karena durasi bor
+            // mengikuti qty). Habis = urat kosong.
+            vein.qty -= drilledQty;
+            if (vein.qty <= 0) {
+              vein.qty = 0;
+              vein.mined = true;
+              vein.depleted = true;
+            }
+            await db
+              .update(schema.player)
+              .set({ expedition: JSON.stringify(exp) })
+              .where(eq(schema.player.id, p.id));
+          }
+          // Usir si bertahan dari sana (defender nyata saja —
+          // NPC tidak punya bor): batalkan bornya — hanya bila
+          // bor yang jalan MASIH bor yang tertaut (bila dia
+          // sudah mulai bor baru, jangan ganggu bor itu).
+          if (defenderRow) {
+            const defJob = parseJob(defenderRow.job);
+            if (
+              defJob && defJob.kind === "mine" &&
+              defJob.startedAt === enc.jobStartedAt &&
+              defJob.endsAt === enc.jobEndsAt
+            ) {
+              await db
+                .update(schema.player)
+                .set({ job: null })
+                .where(eq(schema.player.id, defenderRow.id));
+            }
+          }
+        }
+        const cargoPct = defenderRow
+          ? troopLootPct("attack", myTroops.attack.level)
+          : PVP_STEAL_PCT;
+        const cargoLoot = takeFromHaul(defenderHaul, cargoPct);
+        cargoLootKt = haulKtValue(cargoLoot);
+        lootKt = veinLootKt + cargoLootKt;
+        // Gabungkan dua bagian (satu jenis bijih bisa muncul di
+        // keduanya) — respons + log memakai total gabungan.
+        const lootMap = new Map<string, number>();
+        for (const item of [...veinLoot, ...cargoLoot]) {
+          lootMap.set(item.oreId, (lootMap.get(item.oreId) ?? 0) + item.qty);
+        }
+        loot = [...lootMap.entries()]
+          .map(([oreId, qty]) => ({ oreId, qty }))
+          .sort((a, b) => (a.oreId < b.oreId ? -1 : a.oreId > b.oreId ? 1 : 0));
+        // Bagian urat bukan milik kargo si bertahan (masih di
+        // urat) — hanya masuk kargo penyerang. Bagian kargo
+        // dipindah dari kargo si bertahan.
+        for (const item of veinLoot) {
+          await adjustInventory(db, p.id, item.oreId, item.qty);
+        }
         if (defenderRow) {
-          for (const item of loot) {
+          for (const item of cargoLoot) {
             await adjustInventory(db, defenderRow.id, item.oreId, -item.qty);
             await adjustInventory(db, p.id, item.oreId, item.qty);
           }
         } else {
-          // NPC: rampasan "muncul" dari harta perompak (faucet kecil
-          // — lihat komentar NPC_PIRATE_HAUL).
-          for (const item of loot) {
+          // NPC: rampasan kargo "muncul" dari harta perompak
+          // (faucet kecil — lihat komentar NPC_PIRATE_HAUL).
+          for (const item of cargoLoot) {
             await adjustInventory(db, p.id, item.oreId, item.qty);
           }
         }
@@ -5573,7 +5913,7 @@ export const gameActions = {
           p.id,
           "pvp_attack",
           loot.length > 0
-            ? S.logPvpAttackWin(defenderLabel, lootKt, attackerPower, defenderPower, dead, deadName)
+            ? S.logPvpAttackWin(defenderLabel, lootKt, veinLootKt, cargoLootKt, attackerPower, defenderPower, dead, deadName)
             : S.logPvpAttackWinEmpty(defenderLabel, attackerPower, defenderPower, dead, deadName),
           null,
         );
@@ -5595,14 +5935,10 @@ export const gameActions = {
           }
         }
       } else {
-        // Penyerang kalah: 10% hasil tambangnya sendiri DIHANCURKAN
-        // (bukan dipindah) — KT sink.
-        const myHaul = await loadHaul(db, p.id);
-        const destroyed = takeFromHaul(myHaul, PVP_LOSER_LOSS_PCT);
-        const destroyedKt = haulKtValue(destroyed);
-        for (const item of destroyed) {
-          await adjustInventory(db, p.id, item.oreId, -item.qty);
-        }
+        // Penyerang kalah: biayanya PASUKAN saja (2026-12-03,
+        // owner) — korban sudah dipotong di atas lewat HP yang
+        // hilang; bijih TIDAK dihancurkan lagi. Urat tetap
+        // terkunci, si bertahan tidak merampas apa-apa darimu.
         await logActivity(
           db,
           p.id,
@@ -5610,9 +5946,6 @@ export const gameActions = {
           S.logPvpAttackLose(defenderLabel, attackerPower, defenderPower),
           null,
         );
-        if (destroyed.length > 0) {
-          await logActivity(db, p.id, "pvp_loot", S.logPvpLootDestroyed(destroyedKt), -destroyedKt);
-        }
         if (defenderRow) {
           await logActivity(
             db,
@@ -5871,7 +6204,7 @@ export const gameActions = {
             count: 1,
             kind: "defense",
             level: g.level,
-            stats: { atk: g.power, def: 0, hp: g.maxHp, spd: DUNGEON_GUARDIAN_SPD },
+            stats: { atk: g.power, def: 0, hp: g.maxHp, spd: DUNGEON_GUARDIAN_SPD, lootPct: 0 },
             startHp: g.hp,
             maxHp: g.maxHp,
             canRetreat: false,

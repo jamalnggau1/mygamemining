@@ -227,6 +227,8 @@ export interface ServerStrings {
   errPvpAttackCooldown: (seconds: number) => string;
   errPvpDefenderShielded: string;
   errPvpDefenderGone: string;
+  errPvpDepleted: string;
+  errPvpLeft: string;
   errPvpTroopNone: (name: string) => string;
   errPvpTroopMaxCount: (name: string) => string;
   errPvpTroopMaxLevel: (name: string) => string;
@@ -364,9 +366,11 @@ export interface ServerStrings {
   // yang didapat/hilang (Log Ekonomi). Entri untuk pemain yang
   // diserang ditulis dalam bahasa penyerang (sama seperti log
   // referral/admin — bahasa per pemain tidak disimpan).
-  logPvpAttackWin: (defenderName: string, lootKt: number, atk: number, def: number, dead: number, deadName: string) => string;
+  logPvpAttackWin: (defenderName: string, lootKt: number, veinLootKt: number, cargoLootKt: number, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpAttackWinEmpty: (defenderName: string, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpAttackLose: (defenderName: string, atk: number, def: number) => string;
+  logPvpVeinDepleted: (defenderName: string, veinName: string | null) => string;
+  logPvpOccupantLeft: (defenderName: string, veinName: string | null) => string;
   logPvpDefendedWin: (attackerName: string, atk: number, def: number, dead: number, deadName: string) => string;
   logPvpDefendedLose: (attackerName: string, lootKt: number, atk: number, def: number) => string;
   logPvpDefendedLoseEmpty: (attackerName: string, atk: number, def: number) => string;
@@ -500,6 +504,8 @@ const id: ServerStrings = {
     `Serangan berikutnya baru bisa dalam ${fmtDur(seconds, "id")} lagi — jeda 30 menit antar serangan.`,
   errPvpDefenderShielded: "Penambang ini sedang kebal — ia baru saja diserang, coba pemain lain.",
   errPvpDefenderGone: "Penambang itu sudah tidak bisa diserang — penawarannya dibatalkan.",
+  errPvpDepleted: "Penghuni sudah selesai mining — uratnya habis, tidak ada yang bisa diserang.",
+  errPvpLeft: "Penghuni sudah pergi — uratnya sudah bisa dibor.",
   errPvpTroopNone: (name) =>
     `Kamu belum memiliki ${name} — latih dulu di Hangar sebelum meneliti levelnya.`,
   errPvpTroopMaxCount: (name) => `${name} sudah mencapai jumlah maksimum.`,
@@ -654,12 +660,25 @@ const id: ServerStrings = {
     `Teman yang kamu undang menyelesaikan ekspedisi pertamanya — hadiah referral ${fmtNum(amount, "id")} KT masuk ke saldo.`,
   logReferralRefereeBonus: (amount) =>
     `Kamu menyelesaikan ekspedisi pertamamu lewat undangan teman — bonus referral ${fmtNum(amount, "id")} KT masuk ke saldo.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `Kamu menyerang ${defenderName} dan MENANG (damage ${atk}/ronde vs HP ${def}) — merampas hasil tambang senilai ${fmtNum(lootKt, "id")} KT.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "id")} KT dari urat yang dibor`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "id")} KT dari kargonya`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `Kamu menyerang ${defenderName} dan MENANG (damage ${atk}/ronde vs HP ${def}) — merampas hasil tambang senilai ${fmtNum(lootKt, "id")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
     `Kamu menyerang ${defenderName} dan MENANG (damage ${atk}/ronde vs HP ${def}) — tapi tidak ada hasil tambang yang bisa dirampas.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
     `Kamu menyerang ${defenderName} dan KALAH (damage ${atk}/ronde vs HP ${def}) — pertahanan lawan terlalu tebal.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} selesai mining — urat ${veinName} habis ditambang.`
+      : `${defenderName} selesai mining — uratnya habis ditambang.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} meninggalkan tambang — urat ${veinName} bisa dibor lagi.`
+      : `${defenderName} meninggalkan tambang — uratnya bisa dibor lagi.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} menyerangmu tapi pertahananmu menang (damage ${atk}/ronde vs HP ${def}) — hasil tambangmu aman, dan kamu kebal 1 jam.${dead > 0 ? ` ${dead} × ${deadName} musuh gugur.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
@@ -810,6 +829,8 @@ const en: ServerStrings = {
     `Your next attack is available in ${fmtDur(seconds, "en")} — there is a 30-minute gap between attacks.`,
   errPvpDefenderShielded: "This miner is currently immune — they were just attacked, try another player.",
   errPvpDefenderGone: "That miner can no longer be attacked — the offer was cancelled.",
+  errPvpDepleted: "The occupant already finished mining — the vein is depleted, there is no one to attack.",
+  errPvpLeft: "The occupant already left — the vein can be drilled now.",
   errPvpTroopNone: (name) =>
     `You do not own any ${name} yet — train one in the Hangar before researching its level.`,
   errPvpTroopMaxCount: (name) => `${name} is already at the maximum count.`,
@@ -965,12 +986,25 @@ const en: ServerStrings = {
     `A friend you invited completed their first expedition — referral reward of ${fmtNum(amount, "en")} KT added to your balance.`,
   logReferralRefereeBonus: (amount) =>
     `You completed your first expedition via a friend's invite — referral bonus of ${fmtNum(amount, "en")} KT added to your balance.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `You attacked ${defenderName} and WON (damage ${atk}/round vs HP ${def}) — looting ore worth ${fmtNum(lootKt, "en")} KT.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "en")} KT from the drilled vein`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "en")} KT from their cargo`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `You attacked ${defenderName} and WON (damage ${atk}/round vs HP ${def}) — looting ore worth ${fmtNum(lootKt, "en")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
     `You attacked ${defenderName} and WON (damage ${atk}/round vs HP ${def}) — but there was no ore to loot.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
     `You attacked ${defenderName} and LOST (damage ${atk}/round vs HP ${def}) — the enemy defense was too thick.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} finished mining — the ${veinName} vein is depleted.`
+      : `${defenderName} finished mining — the vein is depleted.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} left the mine — the ${veinName} vein can be drilled again.`
+      : `${defenderName} left the mine — the vein can be drilled again.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} attacked you but your defense won (damage ${atk}/round vs HP ${def}) — your ore is safe, and you are immune for 1 hour.${dead > 0 ? ` ${dead} × ${deadName} of the enemy fell.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
@@ -1122,6 +1156,8 @@ const ru: ServerStrings = {
     `Следующая атака будет доступна через ${fmtDur(seconds, "ru")} — перерыв между атаками 30 минут.`,
   errPvpDefenderShielded: "Этот шахтёр сейчас неуязвим — его только что атаковали, попробуй другого игрока.",
   errPvpDefenderGone: "Этого шахтёра больше нельзя атаковать — предложение отменено.",
+  errPvpDepleted: "Жилец уже закончил добычу — жила истощена, атаковать некого.",
+  errPvpLeft: "Жилец уже ушёл — жилу снова можно бурить.",
   errPvpTroopNone: (name) =>
     `У тебя ещё нет: ${name} — сначала обучи в Ангаре, потом исследуй уровень.`,
   errPvpTroopMaxCount: (name) => `${name} уже в максимальном количестве.`,
@@ -1276,12 +1312,25 @@ const ru: ServerStrings = {
     `Приглашённый тобой друг завершил свою первую экспедицию — реферальная награда ${fmtNum(amount, "ru")} KT добавлена на баланс.`,
   logReferralRefereeBonus: (amount) =>
     `Ты завершил свою первую экспедицию по приглашению друга — реферальный бонус ${fmtNum(amount, "ru")} KT добавлен на баланс.`,
-  logPvpAttackWin: (defenderName, lootKt, atk, def, dead, deadName) =>
-    `Ты атаковал ${defenderName} и ПОБЕДИЛ (урон ${atk}/раунд vs HP ${def}), захватив добычу на ${fmtNum(lootKt, "ru")} KT.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
+  logPvpAttackWin: (defenderName, lootKt, veinLootKt, cargoLootKt, atk, def, dead, deadName) => {
+    const parts: string[] = [];
+    if (veinLootKt > 0) parts.push(`${fmtNum(veinLootKt, "ru")} KT из пробуренной жилы`);
+    if (cargoLootKt > 0) parts.push(`${fmtNum(cargoLootKt, "ru")} KT из его груза`);
+    const breakdown = parts.length > 0 ? ` (${parts.join(" + ")})` : "";
+    return `Ты атаковал ${defenderName} и ПОБЕДИЛ (урон ${atk}/раунд vs HP ${def}), захватив добычу на ${fmtNum(lootKt, "ru")} KT${breakdown}.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`;
+  },
   logPvpAttackWinEmpty: (defenderName, atk, def, dead, deadName) =>
     `Ты атаковал ${defenderName} и ПОБЕДИЛ (урон ${atk}/раунд vs HP ${def}), но добычи не было.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
   logPvpAttackLose: (defenderName, atk, def) =>
     `Ты атаковал ${defenderName} и ПРОИГРАЛ (урон ${atk}/раунд vs HP ${def}) — защита противника оказалась слишком крепкой.`,
+  logPvpVeinDepleted: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} закончил добычу — жила ${veinName} истощена.`
+      : `${defenderName} закончил добычу — жила истощена.`,
+  logPvpOccupantLeft: (defenderName, veinName) =>
+    veinName
+      ? `${defenderName} покинул шахту — жилу ${veinName} снова можно бурить.`
+      : `${defenderName} покинул шахту — жилу снова можно бурить.`,
   logPvpDefendedWin: (attackerName, atk, def, dead, deadName) =>
     `${attackerName} атаковал тебя, но твоя защита победила (урон ${atk}/раунд vs HP ${def}) — добыча в безопасности, у тебя защита на 1 час.${dead > 0 ? ` ${dead} × ${deadName} врага погибло.` : ""}`,
   logPvpDefendedLose: (attackerName, lootKt, atk, def) =>
