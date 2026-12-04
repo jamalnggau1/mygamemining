@@ -1547,7 +1547,7 @@ export function App() {
           <section>
             {/* Zona Posisi Misi — latar cakrawala asteroid (2026-12-03, ganti cincin):
                 gambar bergerak lembut: geser pelan kiri-kanan + bintang berkelip. */}
-            <div className="relative overflow-hidden border-t border-white/10 px-3 py-2.5">
+            <div className="relative -mx-3 overflow-hidden border-t border-white/10 px-3 py-2.5">
               <img src={heroMissionBgImg} alt="" aria-hidden="true" className="mission-bg-drift absolute inset-0 h-full w-full object-cover opacity-80" />
               <div className="absolute inset-0 bg-[#050810]/50" />
               <span aria-hidden="true" className="mission-twinkle" style={{ left: "22%", top: "16%" }} />
@@ -1632,7 +1632,7 @@ export function App() {
         <div key={tab} className="tab-content">
 
         {tab === "tambang" && (
-          <section className="mt-3 space-y-3">
+          <section className="-mx-3 mt-3 space-y-3">
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
               <div className="relative h-32 overflow-hidden">
                 <img src={MAP_IMAGES[data.maps[exp.zoneIndex]?.image ?? "asteroid"] ?? asteroidImg} alt={t("mapImgAlt", { zone: exp.zoneName })} className="animate-drift h-full w-full object-cover" />
@@ -1813,10 +1813,6 @@ export function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[{ label: t("statDigs"), value: fmt(p.totalDigs) }, { label: t("statAsteroids"), value: fmt(p.asteroidsDone) }, { label: t("statUsdtPaid"), value: fmt(p.totalWdPaidUsdt) }].map((s, i) => (<div key={s.label} className="animate-float-slow rounded-xl bg-[var(--surface)] border border-[var(--border)] px-2 py-1.5" style={{ animationDelay: `${i * 0.9}s` }}><p className="text-base font-bold">{s.value}</p><p className="text-[10px] font-semibold text-[var(--dim)]">{s.label}</p></div>))}
-            </div>
-
             <details className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-3">
               <summary className="font-display inline-flex cursor-pointer items-center gap-2 text-sm"><BookIcon size={15} /> {t("rulesTitle")}</summary>
               <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed">
@@ -1881,7 +1877,7 @@ export function App() {
               <button type="button" onClick={() => setTab(prevTab)} aria-label={t("backLabel")} className="btn-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white"><ChevronLeftIcon size={20} /></button>
               <h2 className="font-display text-lg">{t("settingsTitle")}</h2>
             </div>
-            <SettingsTab sessionLabel={sessionLabel} username={sessionInfo.username} onOpenTutorial={() => setShowTutorial(true)} />
+            <SettingsTab sessionLabel={sessionLabel} username={sessionInfo.username} onOpenTutorial={() => setShowTutorial(true)} totalDigs={p.totalDigs} asteroidsDone={p.asteroidsDone} totalWdPaidUsdt={p.totalWdPaidUsdt} />
           </div>
         </div>
       )}
@@ -1963,7 +1959,7 @@ function TutorialOverlay({ onClose }: { onClose: () => void }) {
  *  tutorial sambutan), dan Info Akun (baris Sesi yang dulu di
  *  hero + nama pengguna Telegram bila ada). Judul ditampilkan di
  *  header overlay, bukan di dalam komponen ini. */
-function SettingsTab({ sessionLabel, username, onOpenTutorial }: { sessionLabel: string; username: string | null; onOpenTutorial: () => void }) {
+function SettingsTab({ sessionLabel, username, onOpenTutorial, totalDigs, asteroidsDone, totalWdPaidUsdt }: { sessionLabel: string; username: string | null; onOpenTutorial: () => void; totalDigs: number; asteroidsDone: number; totalWdPaidUsdt: number }) {
   const [on, setOn] = useState(() => soundEnabled());
   const toggle = () => {
     const next = !on;
@@ -2020,6 +2016,9 @@ function SettingsTab({ sessionLabel, username, onOpenTutorial }: { sessionLabel:
         <p className="text-sm font-bold">{t("accountTitle")}</p>
         <p className="mt-2 text-sm text-[var(--dim)]">{sessionLabel}</p>
         {username && (<p className="mt-1 text-sm text-[var(--dim)]">{t("accountName")}: @{username}</p>)}
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          {[{ label: t("statDigs"), value: fmt(totalDigs) }, { label: t("statAsteroids"), value: fmt(asteroidsDone) }, { label: t("statUsdtPaid"), value: fmt(totalWdPaidUsdt) }].map((s) => (<div key={s.label} className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-2 py-1.5"><p className="text-base font-bold">{s.value}</p><p className="text-[10px] font-semibold text-[var(--dim)]">{s.label}</p></div>))}
+        </div>
       </div>
     </section>
   );
