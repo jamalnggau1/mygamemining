@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji scrollbar vs -mx-3 vs full-bleed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #050810; font-family: system-ui; }
+  main { margin-left: auto; margin-right: auto; max-width: 48rem; padding-left: 12px; padding-right: 12px; }
+  .mx3 { margin-left: -12px; margin-right: -12px; background: #0d9488; color: #fff; padding: 16px 12px; }
+  .fullbleed { width: 100vw; margin-left: calc(50% - 50vw); background: #ea580c; color: #fff; padding: 16px 12px; }
+  .tall { height: 1400px; background: #111827; color: #9ca3af; padding: 12px; }
+  .label { font-weight: 700; }
+</style>
+</head><body>
+<main>
+  <div class="mx3"><span class="label">A — cara -mx-3 (yang live sekarang, teal)</span><br>Seharusnya menempel kiri-kanan. Ukur gap kiri dan kanannya.</div>
+  <div class="fullbleed"><span class="label">B — cara full-bleed 100vw (oranye)</span><br>Seharusnya menempel kiri-kanan. Ukur gap kiri dan kanannya.</div>
+  <div class="tall">Konten tinggi supaya muncul scrollbar vertikal di kanan.</div>
+</main>
+</body></html>
