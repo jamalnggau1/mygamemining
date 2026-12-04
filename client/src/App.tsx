@@ -20,6 +20,10 @@ import moonImg from "./assets/map-moon.webp";
 import psycheImg from "./assets/map-psyche.webp";
 import kuiperImg from "./assets/map-kuiper.webp";
 import ktLogoImg from "./assets/kt-logo.webp";
+import iconAtkImg from "./assets/icon-atk.webp";
+import iconDefImg from "./assets/icon-def.webp";
+import frameF2Img from "./assets/frame-f2.webp";
+import frameR1Img from "./assets/frame-r1.webp";
 import droneAttackImg from "./assets/drone-serbu.webp";
 import droneAttackLv2Img from "./assets/drone-serbu-lv2.webp";
 import droneAttackLv3Img from "./assets/drone-serbu-lv3.webp";
@@ -496,6 +500,28 @@ export function StoreIcon({ size = 18 }: { size?: number }) {
     </IconShell>
   );
 }
+/** Ikon dompet untuk tombol WD di samping judul Saldo (pratinjau
+    2026-12-04): gaya Lucide wallet — badan dompet + lipatan kartu
+    + gesper. */
+export function WalletIcon({ size = 18 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
+      <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
+      <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+    </IconShell>
+  );
+}
+/** Ikon pin lokasi untuk garis "km dari Bumi" (2026-12-04): gaya
+    Lucide map-pin — penanda koordinat/lokasi. */
+export function PinIcon({ size = 18 }: { size?: number }) {
+  return (
+    <IconShell size={size}>
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+      <circle cx="12" cy="10" r="3" />
+    </IconShell>
+  );
+}
 export function WrenchIcon({ size = 18 }: { size?: number }) {
   return (
     <IconShell size={size}>
@@ -954,6 +980,32 @@ export function App() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>("tambang");
   const [prevTab, setPrevTab] = useState<Tab>("tambang");
+  // Avatar profil di hero (2026-12-04): foto Telegram pemain
+  // (initDataUnsafe.user.photo_url) atau huruf awal nama bila
+  // tidak ada foto; gagal load → huruf awal juga.
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const tgUser = (() => {
+    try {
+      return window.Telegram?.WebApp?.initDataUnsafe?.user;
+    } catch {
+      return undefined;
+    }
+  })();
+  const avatarInitial = (tgUser?.first_name ?? "").trim().charAt(0).toUpperCase() || "?";
+  const avatarPhotoUrl = !avatarImgFailed ? (tgUser?.photo_url ?? null) : null;
+  // Bingkai avatar acak per pemain (2026-12-04): F2 sci-fi (permata
+  // cyan) atau R1 emas (permata + manik) — stabil per id Telegram
+  // (genap → F2, ganjil → R1), jadi tiap pemain selalu dapat yang
+  // sama, tidak berubah-ubah. Kilau hidupnya pakai .tier-spark yang
+  // sama seperti koin, warnanya mengikuti bingkai.
+  // Ukuran bingkai per desain (2026-12-04, aturan owner: tepi LUAR
+  // bingkai = bulatan foto 48px): pita luar F2 di r=766/1600 dan R1
+  // di r=735/1600, jadi F2 tampil 50px dan R1 52px agar keduanya
+  // menutup foto dengan sempurna — bingkai 48px menyisakan 1px foto
+  // (rambut pink) tembus di luar ring.
+  const avatarFrame = (tgUser?.id ?? 0) % 2 === 0
+    ? { img: frameF2Img, spark: "#67E8F9", size: 52, shift: 2 }
+    : { img: frameR1Img, spark: "#FDE68A", size: 54, shift: 3 };
   // Tutorial sambutan (2026-11-25): muncul sekali saat pemain pertama
   // buka game (localStorage "astra-mining-tutorial-seen", pola yang
   // sama seperti toggle suara/musik), bisa dibuka lagi dari
@@ -1380,7 +1432,6 @@ export function App() {
   const pendingOrders = data.premiumOrders.filter((o) => o.status === "pending").length;
   const adminCount = pendingCount + approvedCount + pendingOrders;
   const totalOreQty = data.ores.reduce((a, o) => a + o.qty, 0);
-  const ktToNextUsdt = p.ktBalance >= p.wdMinKt ? 0 : p.wdMinKt - p.ktBalance;
   // Titik merah di tab: Jual = jumlah bijih di kargo, Kendali = antrean WD,
   // Misi = bonus harian belum diklaim, Pasukan = ada latihan selesai
   // (siap diambil), Lab = ada riset selesai.
@@ -1431,12 +1482,54 @@ export function App() {
       })()}
       {/* HERO REALISTIS */}
       <div className="relative overflow-hidden">
-        <img src={heroImg} alt={t("heroImgAlt")} className="animate-hero-zoom h-[180px] w-full object-cover sm:h-[240px]" />
+        <img src={heroImg} alt={t("heroImgAlt")} className="animate-hero-zoom h-[160px] w-full object-cover sm:h-[210px]" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#050810] via-[#050810]/35 to-transparent" />
-        {/* Tombol Pengaturan ala game mobile (Gardenscapes, idle game):
-            ikon slider bulat kaca di pojok kanan atas hero — membuka
-            tab Pengaturan penuh, bukan panel yang memanjang ke bawah. */}
-        <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("settingsTitle")} className="btn-press absolute right-3 top-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white shadow-lg backdrop-blur-md"><SlidersIcon size={20} /></button>
+        {/* Bar atas hero (ide owner 2026-12-04): avatar kiri, dompet
+            kanan (ganti tombol Pengaturan — Pengaturan sekarang
+            dibuka lewat avatar), dan di tengah pil HUD: logo KT +
+            saldo + Kekuatan Serang/Bertahan. */}
+        <div className="absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2">
+          {/* Bingkai SAMA BESAR dengan bulatan foto (48px, 2026-12-04,
+              aturan owner): TEPI LUAR bingkai = bulatan foto —
+              bingkai 48px menyisakan 1px foto (rambut pink) tembus
+              di luar ring, jadi F2 50px / R1 52px (beda karena
+              pita luar tiap desain beda jari-jarinya). Foto 48px,
+              bingkai menutupnya dengan sempurna. Kilau simetris
+              (jam 12/4/8) di atas pita: posisi lama (2 di kanan)
+              menarik mata ke satu sisi sehingga bingkai terasa
+              "menghadap" ke kanan. */}
+          <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("profileTitle")} className="btn-press relative inline-flex h-12 w-12 shrink-0 items-center justify-center"><span className="block h-11 w-11 overflow-hidden rounded-full bg-black/40 text-white shadow-lg backdrop-blur-md">{avatarPhotoUrl ? (<img src={avatarPhotoUrl} alt="" className="h-full w-full object-cover" onError={() => setAvatarImgFailed(true)} />) : (<span className="flex h-full w-full items-center justify-center text-lg font-black">{avatarInitial}</span>)}</span><img src={avatarFrame.img} alt="" className="pointer-events-none absolute" style={{ width: avatarFrame.size, height: avatarFrame.size, top: (48 - avatarFrame.size) / 2, left: (48 - avatarFrame.size) / 2 + avatarFrame.shift }} />{[[44,5,6,2.0,0],[80,64,5,1.8,0.35],[10,64,5,2.2,0.7]].map(([x,y,s,d,dl],i) => (
+            <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, background: avatarFrame.spark, color: avatarFrame.spark, "--d": `${d}s`, "--dl": `${dl}s` } as CSSProperties} />
+          ))}</button>
+          {/* Isi pil direnggang rata kiri-kanan (2026-12-04, ide owner):
+              justify-center menyisakan ruang kosong di kiri-kanan pil;
+              justify-between menempelkan koin ke kiri dan DEF ke kanan.
+              max-w supaya di layar lebar tidak merenggang berlebihan. */}
+          <div className="flex min-w-0 flex-1 items-center justify-center rounded-full border border-white/25 bg-black/40 px-2.5 py-1 shadow-lg backdrop-blur-md">
+            <div className="flex w-full max-w-[340px] items-center justify-between gap-2">
+            {/* Kilau hidup di koin (2026-12-04, ide owner): partikel
+                bintang 4-sisi yang berkelip di sekitar koin — kilaunya
+                di tampilan, bukan di gambar. Pakai .tier-spark yang
+                sama seperti kilatan di gambar pasukan. */}
+            <span className="relative inline-flex h-7 w-7 shrink-0">
+              <img src={ktLogoImg} alt={t("ktLogoAlt")} className="h-7 w-7 shrink-0" />
+              {[[82, 8, 7, 2.0, 0], [0, 55, 5, 1.8, 0.35], [68, 88, 6, 2.2, 0.7]].map(([x, y, s, d, dl], i) => (
+                <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, background: "#FDE68A", color: "#FDE68A", "--d": `${d}s`, "--dl": `${dl}s` } as CSSProperties} />
+              ))}
+            </span>
+            <span className={`min-w-0 truncate text-sm font-bold text-cyan-300${balanceGlow ? " balance-glow" : ""}`}>{fmt(p.ktBalance)} KT</span>
+            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-white/20" />
+            {/* Ikon ATK/DEF dari gambar (2026-12-04, ide owner): pedang
+                silang + perisai dengan latar TRANSPARAN (latar navy
+                dihapus floodfill) — tampil utuh tanpa crop bulat,
+                karena crop rounded-full kemarin memotong ujung pedang.
+                Tanpa medalion, tanpa border. */}
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-slate-200" title={t("labAttackPower")}><img src={iconAtkImg} alt="" className="h-5 w-5 shrink-0" /> {fmt(data.pvp.attackPower)}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-slate-200" title={t("labDefensePower")}><img src={iconDefImg} alt="" className="h-5 w-5 shrink-0" /> {fmt(data.pvp.defensePower)}</span>
+            </div>
+          </div>
+          <button type="button" onClick={() => setTab("wd")} aria-label={t("tabWd")} className="btn-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white shadow-lg backdrop-blur-md"><WalletIcon size={20} /></button>
+        </div>
         <div className="absolute inset-x-0 bottom-0 mx-auto max-w-3xl px-4 pb-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.3em] text-cyan-300">{t("heroEyebrow")}</p>
           <h1 className="font-display title-shine mt-1 text-2xl font-black leading-none sm:text-3xl">ASTRA MINING</h1>
@@ -1446,27 +1539,15 @@ export function App() {
 
       <main className="mx-auto max-w-3xl px-3 pb-28">
         <div className="-mt-1 space-y-3">
-          {/* Kartu hero gabungan (2026-12-01): Saldo + Premium + Posisi Misi +
-              Daya dalam SATU kartu luar supaya halaman depan lebih pendek.
-              Semua info & label tetap sama, hanya susunannya yang digabung —
-              zona misi di bawah garis pemisah, tetap dengan latar cincin. */}
-          <section className="panel-neon overflow-hidden">
-            <div className="p-3 pb-2">
-            <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-cyan-300">{t("balTitle")}</p>
-            <div className="mt-1 flex items-center gap-3">
-              <img src={ktLogoImg} alt={t("ktLogoAlt")} className="h-10 w-10 shrink-0 rounded-2xl object-cover shadow-lg shadow-amber-500/20 ring-2 ring-amber-400/50" />
-              <p className="font-display text-3xl leading-tight text-cyan-300"><span className={balanceGlow ? "balance-glow" : undefined}>{fmt(p.ktBalance)}</span> <span className="text-xl">KT</span></p>
-            </div>
-            <p className="text-sm text-[var(--dim)]">{ktToNextUsdt > 0 ? t("balNeed", { usdt: fmt(p.usdtEquivalent), kt: fmt(ktToNextUsdt) }) : (<span className="inline-flex items-center gap-1 font-bold text-emerald-300"><CheckIcon size={14} /> {t("balReady")}</span>)}</p>
-            {p.premium.active ? (
-              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold text-amber-300"><CrownIcon size={13} /> {t("premiumActive", { tier: p.premium.tier === "pro" ? t("dualDrillTag") : t("standardTag") })}{p.premium.until ? t("premiumUntilShort", { date: fmtDate(p.premium.until) }) : ""}</p>
-            ) : (
-              <button type="button" onClick={() => { setPrevTab(tab); setTab("premium"); }} className="btn-press mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-xs font-bold text-amber-200"><CrownIcon size={13} /> {t("activatePremium")}</button>
-            )}
-            </div>
+          {/* Hero tanpa kartu (ide owner 2026-12-04): kotak panel-neon
+              DIHAPUS, dan blok teks Saldo (judul + garis WD + tombol
+              Premium) DIHAPUS juga — saldo sudah ada di pil HUD bar
+              atas, Premium tetap bisa dibuka dari tab Peta. Sisa di
+              sini hanya zona Posisi Misi dengan latar cakrawala. */}
+          <section>
             {/* Zona Posisi Misi — latar cakrawala asteroid (2026-12-03, ganti cincin):
                 gambar bergerak lembut: geser pelan kiri-kanan + bintang berkelip. */}
-            <div className="relative overflow-hidden border-t border-white/10 px-3 py-2.5">
+            <div className="relative full-bleed overflow-hidden border-t border-white/10 px-3 py-2.5">
               <img src={heroMissionBgImg} alt="" aria-hidden="true" className="mission-bg-drift absolute inset-0 h-full w-full object-cover opacity-80" />
               <div className="absolute inset-0 bg-[#050810]/50" />
               <span aria-hidden="true" className="mission-twinkle" style={{ left: "22%", top: "16%" }} />
@@ -1478,12 +1559,11 @@ export function App() {
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-cyan-300">{t("missionPos")}</p>
                 <p className="font-display mt-1 text-[17px] leading-tight">{t("sector", { n: p.layer })}</p>
-                {p.sectorProgress && (<p className="text-[11px] text-slate-200">{t("sectorProgress", { current: p.sectorProgress.current, needed: p.sectorProgress.needed, next: p.layer + 1 })}</p>)}
-                <p className="text-xs text-slate-200">{t("kmFromEarth", { km: fmt(p.depthMeters) })}</p>
-                <div className="mt-2 flex items-center gap-3 border-t border-white/15 pt-2">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200" title={t("labAttackPower")}><span className="text-red-300"><SwordsIcon size={14} /></span> {fmt(data.pvp.attackPower)}</span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200" title={t("labDefensePower")}><span className="text-sky-300"><ShieldIcon size={14} /></span> {fmt(data.pvp.defensePower)}</span>
-                </div>
+                {p.sectorProgress && (<p className="mt-1 text-[11px] text-slate-200">{t("sectorProgress", { current: p.sectorProgress.current, needed: p.sectorProgress.needed, next: p.layer + 1 })}</p>)}
+                {/* Garis km diturunkan secukupnya (mt-3, 2026-12-04):
+                    mt-auto kemarin terlalu jauh — garisnya lepas dari
+                    kelompoknya dan nempel ke bawah zona. */}
+                <p className="mt-3 flex items-center gap-1 text-xs text-slate-200"><span className="shrink-0 text-cyan-300"><PinIcon size={13} /></span> {t("kmFromEarth", { km: fmt(p.depthMeters) })}</p>
               </div>
               <div className="w-28 shrink-0 text-right sm:w-32">
                 <p className="inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--dim)]"><ZapIcon size={13} /> {t("shipEnergyLabel")}</p>
@@ -1496,6 +1576,15 @@ export function App() {
                 {p.energy < p.maxEnergy && (<p className="text-[11px] text-slate-200">{t("fullIn", { dur: fmtDur(p.regenSeconds * (p.maxEnergy - p.energy)) })}</p>)}
               </div>
             </div>
+            {/* Premium selebar zona (ide owner 2026-12-04): pilnya rata
+                kiri-kanan selebar zona, teks di tengah — teks dipangkas
+                jadi "Aktifkan Premium" saja supaya ruang kiri-kanan
+                teks seimbang. BUKAN pil kecil di tengah. */}
+            {p.premium.active ? (
+              <p className="relative mt-2 flex items-center justify-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-bold text-amber-300"><span className="shrink-0"><CrownIcon size={13} /></span> {t("premiumActive", { tier: p.premium.tier === "pro" ? t("dualDrillTag") : t("standardTag") })}{p.premium.until ? t("premiumUntilShort", { date: fmtDate(p.premium.until) }) : ""}</p>
+            ) : (
+              <button type="button" onClick={() => { setPrevTab(tab); setTab("premium"); }} className="btn-press relative mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-xs font-bold text-amber-200"><span className="shrink-0"><CrownIcon size={13} /></span> {t("activatePremiumShort")}</button>
+            )}
             </div>
           </section>
           <div className="mt-2">
@@ -1543,7 +1632,7 @@ export function App() {
         <div key={tab} className="tab-content">
 
         {tab === "tambang" && (
-          <section className="mt-3 space-y-3">
+          <section className="full-bleed mt-3 space-y-3">
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
               <div className="relative h-32 overflow-hidden">
                 <img src={MAP_IMAGES[data.maps[exp.zoneIndex]?.image ?? "asteroid"] ?? asteroidImg} alt={t("mapImgAlt", { zone: exp.zoneName })} className="animate-drift h-full w-full object-cover" />
@@ -1724,10 +1813,6 @@ export function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[{ label: t("statDigs"), value: fmt(p.totalDigs) }, { label: t("statAsteroids"), value: fmt(p.asteroidsDone) }, { label: t("statUsdtPaid"), value: fmt(p.totalWdPaidUsdt) }].map((s, i) => (<div key={s.label} className="animate-float-slow rounded-xl bg-[var(--surface)] border border-[var(--border)] px-2 py-1.5" style={{ animationDelay: `${i * 0.9}s` }}><p className="text-base font-bold">{s.value}</p><p className="text-[10px] font-semibold text-[var(--dim)]">{s.label}</p></div>))}
-            </div>
-
             <details className="rounded-2xl bg-[var(--surface)] border border-[var(--border)] p-3">
               <summary className="font-display inline-flex cursor-pointer items-center gap-2 text-sm"><BookIcon size={15} /> {t("rulesTitle")}</summary>
               <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed">
@@ -1792,7 +1877,7 @@ export function App() {
               <button type="button" onClick={() => setTab(prevTab)} aria-label={t("backLabel")} className="btn-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/40 text-white"><ChevronLeftIcon size={20} /></button>
               <h2 className="font-display text-lg">{t("settingsTitle")}</h2>
             </div>
-            <SettingsTab sessionLabel={sessionLabel} username={sessionInfo.username} onOpenTutorial={() => setShowTutorial(true)} />
+            <SettingsTab sessionLabel={sessionLabel} username={sessionInfo.username} onOpenTutorial={() => setShowTutorial(true)} totalDigs={p.totalDigs} asteroidsDone={p.asteroidsDone} totalWdPaidUsdt={p.totalWdPaidUsdt} />
           </div>
         </div>
       )}
@@ -1874,7 +1959,7 @@ function TutorialOverlay({ onClose }: { onClose: () => void }) {
  *  tutorial sambutan), dan Info Akun (baris Sesi yang dulu di
  *  hero + nama pengguna Telegram bila ada). Judul ditampilkan di
  *  header overlay, bukan di dalam komponen ini. */
-function SettingsTab({ sessionLabel, username, onOpenTutorial }: { sessionLabel: string; username: string | null; onOpenTutorial: () => void }) {
+function SettingsTab({ sessionLabel, username, onOpenTutorial, totalDigs, asteroidsDone, totalWdPaidUsdt }: { sessionLabel: string; username: string | null; onOpenTutorial: () => void; totalDigs: number; asteroidsDone: number; totalWdPaidUsdt: number }) {
   const [on, setOn] = useState(() => soundEnabled());
   const toggle = () => {
     const next = !on;
@@ -1931,6 +2016,9 @@ function SettingsTab({ sessionLabel, username, onOpenTutorial }: { sessionLabel:
         <p className="text-sm font-bold">{t("accountTitle")}</p>
         <p className="mt-2 text-sm text-[var(--dim)]">{sessionLabel}</p>
         {username && (<p className="mt-1 text-sm text-[var(--dim)]">{t("accountName")}: @{username}</p>)}
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          {[{ label: t("statDigs"), value: fmt(totalDigs) }, { label: t("statAsteroids"), value: fmt(asteroidsDone) }, { label: t("statUsdtPaid"), value: fmt(totalWdPaidUsdt) }].map((s) => (<div key={s.label} className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-2 py-1.5"><p className="text-base font-bold">{s.value}</p><p className="text-[10px] font-semibold text-[var(--dim)]">{s.label}</p></div>))}
+        </div>
       </div>
     </section>
   );
@@ -2365,7 +2453,7 @@ function WdTab({ data, onCancel, cancelling, onDone }: { data: GameState; onCanc
     <section className="mt-3 space-y-3">
       <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"><img src={stationImg} alt={t("wdStationImgAlt")} className="h-24 w-full object-cover" /><div className="p-3">
         <div className="flex items-center gap-3">
-          <img src={ktLogoImg} alt={t("ktLogoAltShort")} className="h-10 w-10 shrink-0 rounded-xl object-cover ring-2 ring-amber-400/50" />
+          <img src={ktLogoImg} alt={t("ktLogoAltShort")} className="h-10 w-10 shrink-0" />
           <div>
             <h2 className="font-display text-base leading-tight">{t("wdTitle")}</h2>
             <p className="text-xs text-[var(--dim)]">{t("wdTokenNote")}</p>

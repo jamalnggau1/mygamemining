@@ -72,6 +72,9 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    /* Full-bleed pakai 100vw; di desktop 100vw ikut lebar scrollbar
+       vertikal (~15px) jadi bisa muncul scroll horizontal — clip di sini. */
+    overflow-x: clip;
   }
 }
 
@@ -218,6 +221,16 @@
 .mission-bg-drift {
   animation: mission-bg-drift 18s ease-in-out infinite alternate;
   will-change: transform;
+}
+/* Full-bleed (2026-12-04): keluar dari kolom max-w-3xl main, menempel ke
+   KEDUA tepi layar seperti gambar hero. -mx-3 kemarin hanya membatalkan
+   padding 12px main — di layar lebar elemen tetap terjebak di kolom 768px
+   tengah, dan di HP rentan geser kalau ada yang mengubah lebar induk.
+   Lebar 100vw + margin kiri calc(50% - 50vw) mengunci elemen ke viewport
+   langsung, jadi kiri dan kanan selalu sama. */
+.full-bleed {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
 }
 @keyframes mission-twinkle {
   0%, 100% { opacity: 0.15; }
