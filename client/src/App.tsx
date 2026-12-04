@@ -1547,7 +1547,7 @@ export function App() {
           <section>
             {/* Zona Posisi Misi — latar cakrawala asteroid (2026-12-03, ganti cincin):
                 gambar bergerak lembut: geser pelan kiri-kanan + bintang berkelip. */}
-            <div className="relative -mx-3 overflow-hidden border-t border-white/10 px-3 py-2.5">
+            <div className="relative full-bleed overflow-hidden border-t border-white/10 px-3 py-2.5">
               <img src={heroMissionBgImg} alt="" aria-hidden="true" className="mission-bg-drift absolute inset-0 h-full w-full object-cover opacity-80" />
               <div className="absolute inset-0 bg-[#050810]/50" />
               <span aria-hidden="true" className="mission-twinkle" style={{ left: "22%", top: "16%" }} />
@@ -1632,7 +1632,7 @@ export function App() {
         <div key={tab} className="tab-content">
 
         {tab === "tambang" && (
-          <section className="-mx-3 mt-3 space-y-3">
+          <section className="full-bleed mt-3 space-y-3">
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
               <div className="relative h-32 overflow-hidden">
                 <img src={MAP_IMAGES[data.maps[exp.zoneIndex]?.image ?? "asteroid"] ?? asteroidImg} alt={t("mapImgAlt", { zone: exp.zoneName })} className="animate-drift h-full w-full object-cover" />

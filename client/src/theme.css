@@ -72,6 +72,9 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    /* Full-bleed pakai 100vw; di desktop 100vw ikut lebar scrollbar
+       vertikal (~15px) jadi bisa muncul scroll horizontal — clip di sini. */
+    overflow-x: clip;
   }
 }
 
@@ -218,6 +221,16 @@
 .mission-bg-drift {
   animation: mission-bg-drift 18s ease-in-out infinite alternate;
   will-change: transform;
+}
+/* Full-bleed (2026-12-04): obat scrollbar — zona/kartu harus selebar
+   viewport (100vw, termasuk area scrollbar), bukan selebar konten body
+   yang berhenti di scrollbar. -mx-3 hanya membatalkan padding main,
+   jadi di kanan selalu tersisa strip hitam selebar scrollbar (~15px).
+   margin-left calc(50% - 50vw) mengunci elemen ke viewport langsung,
+   kiri dan kanan selalu sama. */
+.full-bleed {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
 }
 @keyframes mission-twinkle {
   0%, 100% { opacity: 0.15; }
