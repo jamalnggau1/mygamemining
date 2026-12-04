@@ -22,6 +22,8 @@ import kuiperImg from "./assets/map-kuiper.webp";
 import ktLogoImg from "./assets/kt-logo.webp";
 import iconAtkImg from "./assets/icon-atk.webp";
 import iconDefImg from "./assets/icon-def.webp";
+import frameF2Img from "./assets/frame-f2.webp";
+import frameR1Img from "./assets/frame-r1.webp";
 import droneAttackImg from "./assets/drone-serbu.webp";
 import droneAttackLv2Img from "./assets/drone-serbu-lv2.webp";
 import droneAttackLv3Img from "./assets/drone-serbu-lv3.webp";
@@ -991,6 +993,14 @@ export function App() {
   })();
   const avatarInitial = (tgUser?.first_name ?? "").trim().charAt(0).toUpperCase() || "?";
   const avatarPhotoUrl = !avatarImgFailed ? (tgUser?.photo_url ?? null) : null;
+  // Bingkai avatar acak per pemain (2026-12-04): F2 sci-fi (permata
+  // cyan) atau R1 emas (permata + manik) — stabil per id Telegram
+  // (genap → F2, ganjil → R1), jadi tiap pemain selalu dapat yang
+  // sama, tidak berubah-ubah. Kilau hidupnya pakai .tier-spark yang
+  // sama seperti koin, warnanya mengikuti bingkai.
+  const avatarFrame = (tgUser?.id ?? 0) % 2 === 0
+    ? { img: frameF2Img, spark: "#67E8F9" }
+    : { img: frameR1Img, spark: "#FDE68A" };
   // Tutorial sambutan (2026-11-25): muncul sekali saat pemain pertama
   // buka game (localStorage "astra-mining-tutorial-seen", pola yang
   // sama seperti toggle suara/musik), bisa dibuka lagi dari
@@ -1474,7 +1484,9 @@ export function App() {
             dibuka lewat avatar), dan di tengah pil HUD: logo KT +
             saldo + Kekuatan Serang/Bertahan. */}
         <div className="absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2">
-          <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("profileTitle")} className="btn-press inline-flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-amber-400/90 bg-black/40 text-white shadow-lg shadow-amber-400/20 backdrop-blur-md">{avatarPhotoUrl ? (<img src={avatarPhotoUrl} alt="" className="h-full w-full object-cover" onError={() => setAvatarImgFailed(true)} />) : (<span className="text-lg font-black">{avatarInitial}</span>)}</button>
+          <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("profileTitle")} className="btn-press relative inline-flex h-12 w-12 shrink-0 items-center justify-center"><span className="block h-12 w-12 overflow-hidden rounded-full bg-black/40 text-white shadow-lg backdrop-blur-md">{avatarPhotoUrl ? (<img src={avatarPhotoUrl} alt="" className="h-full w-full object-cover" onError={() => setAvatarImgFailed(true)} />) : (<span className="flex h-full w-full items-center justify-center text-lg font-black">{avatarInitial}</span>)}</span><img src={avatarFrame.img} alt="" className="pointer-events-none absolute -inset-1 h-14 w-14" />{[[86,4,6,2.0,0],[0,60,5,1.8,0.35],[76,94,5,2.2,0.7]].map(([x,y,s,d,dl],i) => (
+            <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, background: avatarFrame.spark, color: avatarFrame.spark, "--d": `${d}s`, "--dl": `${dl}s` } as CSSProperties} />
+          ))}</button>
           {/* Isi pil direnggang rata kiri-kanan (2026-12-04, ide owner):
               justify-center menyisakan ruang kosong di kiri-kanan pil;
               justify-between menempelkan koin ke kiri dan DEF ke kanan.
