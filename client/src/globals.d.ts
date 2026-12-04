@@ -20,6 +20,10 @@ interface TelegramWebApp {
       id?: number;
       username?: string;
       first_name?: string;
+      /** Foto profil Telegram (URL CDN) — ada bila pemain punya
+       *  foto profil; dipakai avatar di hero, dengan huruf awal
+       *  nama sebagai fallback. */
+      photo_url?: string;
       /** Telegram UI language, e.g. "id" / "en" / "ru" — used only
        *  to pick the game's initial language (i18n.ts). */
       language_code?: string;
