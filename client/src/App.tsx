@@ -2178,7 +2178,7 @@ function PetaTab({ data, onTravel, travelling, jobActive, onGoPremium, onOpenDun
        *  merah; ketuk → layar arena fullscreen sendiri (bukan nav
        *  bawah). Gambar Penjaga Gua di samping kiri. */}
       <button type="button" onClick={onOpenDungeon} className="btn-press flex w-full items-center gap-3 rounded-2xl border border-red-500/60 bg-[#1a0505] p-3 text-left">
-        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-16 w-16 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-16 w-16 shrink-0 rounded-xl bg-black/50 object-cover object-top shadow-[0_0_16px_rgba(239,68,68,0.35)]" />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2"><span className="font-display text-sm text-red-100">{t("dungeonTitle")}</span><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${data.dungeon.open ? "bg-red-500/30 text-red-200" : "bg-slate-500/30 text-slate-300"}`}>{data.dungeon.open ? t("dungeonOpenBadge") : t("dungeonClosedBadge")}</span></span>
           <span className="mt-0.5 block text-xs text-red-200/80">{t("dungeonDesc")}</span>
@@ -2295,7 +2295,7 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
        *  kekuatan musuh TIDAK ditampilkan, dan rumusnya juga TIDAK
        *  dibocorkan (2026-12-02: baris hint rumus dihapus — bocor). */}
       <div className={`flex items-center gap-3 rounded-2xl border-2 p-3 ${GUARDIAN_BOX}`}>
-        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className={`h-20 w-20 shrink-0 rounded-xl border-2 object-cover object-top ${GUARDIAN_BOX}`} />
+        <img src={dungeonGuardianImg} alt={t("dungeonGuardianName")} className="h-20 w-20 shrink-0 rounded-xl bg-black/50 object-cover object-top shadow-[0_0_16px_rgba(239,68,68,0.35)]" />
         <div className="min-w-0 flex-1">
           <p className="font-display text-sm text-red-100">{t("dungeonGuardianName")} <span className="ml-1 rounded-full bg-red-500/30 px-2 py-0.5 text-[10px] font-bold text-red-200">{t("dungeonGuardianLevel", { level: d.guardian.level })}</span></p>
           {d.guardian.alive && (
