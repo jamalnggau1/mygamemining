@@ -1480,7 +1480,9 @@ export function App() {
           </div>
         );
       })()}
-      {/* HERO REALISTIS */}
+      {/* HERO REALISTIS — hanya di halaman utama Jelajah (2026-12-04):
+          tab lain membuka layarnya sendiri, tanpa hero. */}
+      {tab === "tambang" && (
       <div className="relative overflow-hidden">
         <img src={heroImg} alt={t("heroImgAlt")} className="animate-hero-zoom h-[160px] w-full object-cover sm:h-[210px]" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#050810] via-[#050810]/35 to-transparent" />
@@ -1536,8 +1538,10 @@ export function App() {
           <p className="mt-1 line-clamp-2 max-w-xl text-xs leading-snug text-slate-200">{trich("heroDesc")}</p>
         </div>
       </div>
+      )}
 
-      <main className="mx-auto max-w-3xl px-3 pb-28">
+      <main className={tab === "tambang" ? "mx-auto max-w-3xl px-3 pb-28" : "mx-auto w-full pb-28 pt-3"}>
+        {tab === "tambang" && (
         <div className="-mt-1 space-y-3">
           {/* Hero tanpa kartu (ide owner 2026-12-04): kotak panel-neon
               DIHAPUS, dan blok teks Saldo (judul + garis WD + tombol
@@ -1605,6 +1609,7 @@ export function App() {
             </p>
           </div>
         </div>
+        )}
 
         {/* Nav bawah tetap (owner 2026-11-30): dipindah ke bawah ala
             screenshot game lain yang dikirimnya — latar TIDAK
