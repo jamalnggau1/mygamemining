@@ -67,6 +67,11 @@
   body {
     font-family: var(--font-sans);
     background: var(--bg);
+    /* Font smooth (2026-12-03): tepi huruf lebih halus, searah arah
+       desain "lembut" — grayscale antialiasing + kerning yang rapi. */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 }
 
@@ -202,6 +207,56 @@
   background: conic-gradient(from 0deg, rgba(34, 211, 238, 0.55), rgba(34, 211, 238, 0.12) 70deg, transparent 130deg);
   animation: radar-spin 2.8s linear infinite;
   will-change: transform;
+}
+
+/* Latar Posisi Misi (2026-12-03): cakrawala asteroid bergerak LEMBUT —
+   geser pelan kiri-kanan + bintang berkelip; jangan cepat, ini latar hero. */
+@keyframes mission-bg-drift {
+  from { transform: scale(1.12) translateX(-12px); }
+  to { transform: scale(1.12) translateX(12px); }
+}
+.mission-bg-drift {
+  animation: mission-bg-drift 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes mission-twinkle {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 1; }
+}
+.mission-twinkle {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+  animation: mission-twinkle 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Baterai Daya Kapal bentuk A (2026-12-03): pendek (64px), berbingkai
+   dengan tonjolan di kanan; warna isi diatur inline oleh battFillColor. */
+.batt {
+  display: flex;
+  align-items: center;
+}
+.batt-body {
+  width: 64px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 5px;
+  padding: 2px;
+}
+.batt-fill {
+  height: 100%;
+  border-radius: 2px;
+}
+.batt-nub {
+  width: 4px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 0 2px 2px 0;
+  margin-left: 2px;
 }
 
 /* Vibrating drill while a mining job runs */
@@ -555,6 +610,8 @@
   .boot-bar-fill,
   .boot-line,
   .energy-shimmer::after,
+  .mission-bg-drift,
+  .mission-twinkle,
   .balance-glow,
   .confetti-piece {
     animation: none !important;
