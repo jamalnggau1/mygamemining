@@ -1004,8 +1004,8 @@ export function App() {
   // menutup foto dengan sempurna — bingkai 48px menyisakan 1px foto
   // (rambut pink) tembus di luar ring.
   const avatarFrame = (tgUser?.id ?? 0) % 2 === 0
-    ? { img: frameF2Img, spark: "#67E8F9", size: 50 }
-    : { img: frameR1Img, spark: "#FDE68A", size: 52 };
+    ? { img: frameF2Img, spark: "#67E8F9", size: 52, shift: 2 }
+    : { img: frameR1Img, spark: "#FDE68A", size: 54, shift: 3 };
   // Tutorial sambutan (2026-11-25): muncul sekali saat pemain pertama
   // buka game (localStorage "astra-mining-tutorial-seen", pola yang
   // sama seperti toggle suara/musik), bisa dibuka lagi dari
@@ -1498,7 +1498,7 @@ export function App() {
               (jam 12/4/8) di atas pita: posisi lama (2 di kanan)
               menarik mata ke satu sisi sehingga bingkai terasa
               "menghadap" ke kanan. */}
-          <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("profileTitle")} className="btn-press relative inline-flex h-12 w-12 shrink-0 items-center justify-center"><span className="block h-12 w-12 overflow-hidden rounded-full bg-black/40 text-white shadow-lg backdrop-blur-md">{avatarPhotoUrl ? (<img src={avatarPhotoUrl} alt="" className="h-full w-full object-cover" onError={() => setAvatarImgFailed(true)} />) : (<span className="flex h-full w-full items-center justify-center text-lg font-black">{avatarInitial}</span>)}</span><img src={avatarFrame.img} alt="" className="pointer-events-none absolute" style={{ width: avatarFrame.size, height: avatarFrame.size, top: (48 - avatarFrame.size) / 2, left: (48 - avatarFrame.size) / 2 }} />{[[44,5,6,2.0,0],[80,64,5,1.8,0.35],[10,64,5,2.2,0.7]].map(([x,y,s,d,dl],i) => (
+          <button type="button" onClick={() => { setPrevTab(tab); setTab("pengaturan"); }} aria-label={t("profileTitle")} className="btn-press relative inline-flex h-12 w-12 shrink-0 items-center justify-center"><span className="block h-11 w-11 overflow-hidden rounded-full bg-black/40 text-white shadow-lg backdrop-blur-md">{avatarPhotoUrl ? (<img src={avatarPhotoUrl} alt="" className="h-full w-full object-cover" onError={() => setAvatarImgFailed(true)} />) : (<span className="flex h-full w-full items-center justify-center text-lg font-black">{avatarInitial}</span>)}</span><img src={avatarFrame.img} alt="" className="pointer-events-none absolute" style={{ width: avatarFrame.size, height: avatarFrame.size, top: (48 - avatarFrame.size) / 2, left: (48 - avatarFrame.size) / 2 + avatarFrame.shift }} />{[[44,5,6,2.0,0],[80,64,5,1.8,0.35],[10,64,5,2.2,0.7]].map(([x,y,s,d,dl],i) => (
             <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, background: avatarFrame.spark, color: avatarFrame.spark, "--d": `${d}s`, "--dl": `${dl}s` } as CSSProperties} />
           ))}</button>
           {/* Isi pil direnggang rata kiri-kanan (2026-12-04, ide owner):
