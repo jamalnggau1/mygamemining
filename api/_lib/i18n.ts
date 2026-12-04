@@ -395,6 +395,10 @@ export interface ServerStrings {
   // tombol "Mainkan" di bawah pesan, supaya tidak muncul kartu
   // preview tautan di chat pemain.
   nudgeText: (remainingPct: number) => string;
+  // Pengingat buka Gua Kegelapan (2026-12-04): dikirim 5 jam sebelum
+  // jendela buka, per bahasa pemain. TANPA tautan di teks — link
+  // hanya ada di tombol "Mainkan" di bawah pesan.
+  dungeonReminderText: () => string;
   // Tombol "Mainkan" (web_app) di bawah pesan otomatis — mengikuti
   // bahasa penerima (2026-12-03, owner).
   playBtn: string;
@@ -696,6 +700,8 @@ const id: ServerStrings = {
     `❌ <b>Penarikanmu ditolak.</b>\nWD kamu sebesar <b>${fmtNum(usdt, "id")} USDT ditolak</b>. ${fmtNum(kt, "id")} KT sudah dikembalikan ke saldomu.`,
   nudgeText: (remainingPct) =>
     `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.`,
+  dungeonReminderText: () =>
+    `⚔️ <b>Gua Kegelapan buka 5 jam lagi!</b>\n\nSabtu 00:00 – Minggu 23:59 WITA. Siapkan Drone Serbu-mu, rebut guanya, dan menangkan <b>500 KT</b>! Peringkat 2–5 juga dapat <b>1 KT per kill</b>.`,
   playBtn: "Mainkan",
   logWdReject: (id, kt) =>
     `WD #${id} ditolak — ${fmtNum(kt, "id")} KT dikembalikan ke saldo pemain.`,
@@ -1023,6 +1029,8 @@ const en: ServerStrings = {
     `❌ <b>Your withdrawal was rejected.</b>\nYour withdrawal of <b>${fmtNum(usdt, "en")} USDT was rejected</b>. ${fmtNum(kt, "en")} KT has been returned to your balance.`,
   nudgeText: (remainingPct) =>
     `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.`,
+  dungeonReminderText: () =>
+    `⚔️ <b>The Dark Cave opens in 5 hours!</b>\n\nSaturday 00:00 – Sunday 23:59 WITA. Ready your Assault Drones, seize the cave, and win <b>500 KT</b>! Ranks 2–5 also earn <b>1 KT per kill</b>.`,
   playBtn: "Play",
   logWdReject: (id, kt) =>
     `WD #${id} rejected — ${fmtNum(kt, "en")} KT refunded to the player's balance.`,
@@ -1350,6 +1358,8 @@ const ru: ServerStrings = {
     `❌ <b>Твой вывод отклонён.</b>\nТвой вывод на <b>${fmtNum(usdt, "ru")} USDT отклонён.</b> ${fmtNum(kt, "ru")} KT возвращены на твой баланс.`,
   nudgeText: (remainingPct) =>
     `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.`,
+  dungeonReminderText: () =>
+    `⚔️ <b>Тёмная пещера откроется через 5 часов!</b>\n\nСуббота 00:00 – воскресенье 23:59 WITA. Готовь штурмовых дронов, захвати пещеру и выиграй <b>500 KT</b>! Места 2–5 тоже получат <b>1 KT за убийство</b>.`,
   playBtn: "Играть",
   logWdReject: (id, kt) =>
     `Вывод #${id} отклонён — ${fmtNum(kt, "ru")} KT возвращены на баланс игрока.`,

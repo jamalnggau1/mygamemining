@@ -465,6 +465,16 @@ export const dungeonGuardianState = pgTable("dungeon_guardian_state", {
   power: integer("power").notNull().default(40),
 });
 
+// Pengingat buka Gua Kegelapan (2026-12-04): satu baris per jendela
+// — klaim atomik supaya pengingat tidak terkirim dua kali bila cron
+// jalan dua kali / retry.
+export const dungeonReminders = pgTable("dungeon_reminders", {
+  windowStart: timestamp("window_start", { withTimezone: true })
+    .primaryKey()
+    .notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Referral (2026-11-20): satu baris per pemain yang diundang —
 // siapa pengundangnya, siapa yang diundang, dan apakah hadiah 10 KT
 // sudah dibayarkan. Atribusi dicatat sekali saat pemain baru dibuat
