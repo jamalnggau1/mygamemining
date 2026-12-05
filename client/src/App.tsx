@@ -115,6 +115,20 @@ function tierBox(level: number): string {
     default: return "border-red-400/70 shadow-[0_0_14px_rgba(248,113,113,0.30)]";
   }
 }
+/** Format ringkas jumlah pasukan di strip (owner 2026-12-05): angka
+ *  saja tanpa "×"; >= 1000 jadi K (maks 1 desimal, tanpa ".0"),
+ *  >= 1.000.000 jadi M — supaya strip tidak memanjang.
+ *  5 → "5", 999 → "999", 1000 → "1k", 1200 → "1.2k",
+ *  1500 → "1.5k", 10000 → "10k", 100000 → "100k", 1000000 → "1M". */
+function formatTroopCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1000000) {
+    const v = n / 1000;
+    if (v >= 999.95) return "1M";
+    return `${v.toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return `${(n / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+}
 /** Kilatan per tier (owner 2026-12-02, disetujui dari pratinjau):
  *  bintang mengikuti warna tier (bukan putih), makin tinggi tier makin
  *  banyak, besar, dan cepat kelipnya; Lv5 pakai emas supaya megah.
@@ -133,13 +147,30 @@ function tierSparkle(level: number): TierSparkle {
 function TroopImg({ src, alt, level, count }: { src: string; alt: string; level: number; count?: number }) {
   const sp = tierSparkle(level);
   return (
-    <div className={`relative aspect-square h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 ${tierBox(level)}`}>
-      <img src={src} alt={alt} className="h-full w-full object-cover" />
-      <div className="tier-glow pointer-events-none absolute inset-0" style={{ background: `radial-gradient(circle at 50% 50%, ${sp.color}66, ${sp.color}00 65%)`, "--gmax": sp.glowMax } as CSSProperties} />
-      {sp.spots.map(([x, y], i) => (
-        <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: sp.size, height: sp.size, background: sp.color, color: sp.color, "--d": `${sp.dur - 0.12 * i}s`, "--dl": `${0.25 * i}s` } as CSSProperties} />
-      ))}
-      {count != null && (<span className="absolute left-1 top-1 z-10 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">×{count}</span>)}
+    <div className="flex w-20 shrink-0 flex-col items-center">
+      {/* Gambar + strip jumlah SATU elemen utuh (owner 2026-12-05):
+        * satu border luar kontinu mengikuti lekuk border gambar
+        * (gambar sudut atas membulat, strip sudut bawah membulat).
+        * Dulu dua card terpisah (gambar + strip) dengan celah. */}
+      <div className={`w-20 overflow-hidden rounded-xl border-2 ${tierBox(level)}`}>
+        <div className="relative aspect-square w-full overflow-hidden">
+          <img src={src} alt={alt} className="h-full w-full object-cover" />
+          <div className="tier-glow pointer-events-none absolute inset-0" style={{ background: `radial-gradient(circle at 50% 50%, ${sp.color}66, ${sp.color}00 65%)`, "--gmax": sp.glowMax } as CSSProperties} />
+          {sp.spots.map(([x, y], i) => (
+            <span key={i} className="tier-spark pointer-events-none absolute" style={{ left: `${x}%`, top: `${y}%`, width: sp.size, height: sp.size, background: sp.color, color: sp.color, "--d": `${sp.dur - 0.12 * i}s`, "--dl": `${0.25 * i}s` } as CSSProperties} />
+          ))}
+          {/* Lencana tier di kiri atas gambar (owner 2026-12-05): DINAMIS
+          * dari level pasukan itu sendiri (T1..T5), BUKAN hardcode.
+          * Gaya sudut-flush mengikuti lekukan border gambar
+          * (owner 2026-12-05, dari screenshot referensi). JANGAN DIUBAH. */}
+          <span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">T{level}</span>
+        </div>
+        {/* Strip jumlah menyatu dalam satu border luar: ANGKA SAJA
+        *  tanpa "×" (owner 2026-12-05), format ringkas K/M via
+        *  formatTroopCount; latar putih sangat tipis + border pemisah
+        *  ringan supaya strip terlihat tembus pandang, bukan bar hitam. */}
+        {count != null && (<div className="flex items-center justify-center border-t border-white/10 bg-white/5 py-0.5 text-[11px] font-bold leading-none text-white">{formatTroopCount(count)}</div>)}
+      </div>
     </div>
   );
 }
@@ -1739,15 +1770,27 @@ export function App() {
                               <>
                                 <div className="duel-preview">
                                   <div className="duel-preview-side">
-                                    <img src={troopImg("defense", occupier.defenseLevel)} alt="" />
+                                    {/* Gambar + strip jumlah SATU elemen utuh (owner 2026-12-05): satu border luar kontinu. */}
+                                    <span className="block w-12 box-content overflow-hidden rounded-[10px] border border-white/20">
+                                      <span className="relative block">
+                                        <img src={troopImg("defense", occupier.defenseLevel)} alt="" />
+                                        <span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[10px] font-bold leading-none text-white">T{occupier.defenseLevel}</span>
+                                      </span>
+                                      <span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-0.5 text-[11px] font-bold leading-none text-white">{formatTroopCount(occupier.defenseCount)}</span>
+                                    </span>
                                     <span className="duel-preview-cap text-sky-300">{t("pvpGuardLabel")}</span>
-                                    <span className="duel-preview-lbl text-sky-200">{t("duelDefenseTroops", { level: occupier.defenseLevel, count: occupier.defenseCount })}</span>
                                   </div>
                                   <div className="duel-preview-vs">VS</div>
                                   <div className="duel-preview-side">
-                                    <img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" />
+                                    {/* Gambar + strip jumlah SATU elemen utuh (owner 2026-12-05): satu border luar kontinu. */}
+                                    <span className="block w-12 box-content overflow-hidden rounded-[10px] border border-white/20">
+                                      <span className="relative block">
+                                        <img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" />
+                                        <span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[10px] font-bold leading-none text-white">T{data.pvp.troops.attack.level}</span>
+                                      </span>
+                                      <span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-0.5 text-[11px] font-bold leading-none text-white">{formatTroopCount(data.pvp.troops.attack.count)}</span>
+                                    </span>
                                     <span className="duel-preview-cap text-red-300">{t("pvpYourAttackLabel")}</span>
-                                    <span className="duel-preview-lbl text-red-200">{t("duelAttackTroops", { level: data.pvp.troops.attack.level, count: data.pvp.troops.attack.count })}</span>
                                   </div>
                                 </div>
                                 {typeof occupier.jobEndsAt === "number" && (<p className="mt-0.5 text-xs font-bold text-red-300">{t("pvpMineEndsIn", { dur: fmtDur(Math.max(0, Math.floor((occupier.jobEndsAt - Date.now()) / 1000))) })}</p>)}
@@ -2308,15 +2351,27 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
               </div>
               <p className="mt-1 text-xs font-bold text-red-300">{t("dungeonGuardianHp", { hp: d.guardian.hp, max: d.guardian.maxHp })}</p>
               {gTroops.defense.count > 0 || gTroops.attack.count > 0 ? (
-                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-bold text-red-200">
-                  <span>{t("dungeonGuardianTroopsLabel")}</span>
+                <div className="mt-1 flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <span className="text-xs font-bold text-red-200">{t("dungeonGuardianTroopsLabel")}</span>
                   {gTroops.defense.count > 0 && (
-                    <span className="inline-flex items-center gap-1"><img src={troopImg("defense", gTroops.defense.tier)} alt="" className="h-5 w-5 rounded-md object-cover" />{t("duelDefenseTroops", { level: gTroops.defense.tier, count: gTroops.defense.count })}</span>
+                    <span className="flex w-7 box-content flex-col overflow-hidden rounded-md border border-white/20">
+                      <span className="relative block">
+                        <img src={troopImg("defense", gTroops.defense.tier)} alt="" className="h-7 w-7 object-cover" />
+                        <span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[9px] font-bold leading-none text-white">T{gTroops.defense.tier}</span>
+                      </span>
+                      <span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-px text-[10px] font-bold leading-none text-white">{formatTroopCount(gTroops.defense.count)}</span>
+                    </span>
                   )}
                   {gTroops.attack.count > 0 && (
-                    <span className="inline-flex items-center gap-1"><img src={troopImg("attack", gTroops.attack.tier)} alt="" className="h-5 w-5 rounded-md object-cover" />{t("duelAttackTroops", { level: gTroops.attack.tier, count: gTroops.attack.count })}</span>
+                    <span className="flex w-7 box-content flex-col overflow-hidden rounded-md border border-white/20">
+                      <span className="relative block">
+                        <img src={troopImg("attack", gTroops.attack.tier)} alt="" className="h-7 w-7 object-cover" />
+                        <span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[9px] font-bold leading-none text-white">T{gTroops.attack.tier}</span>
+                      </span>
+                      <span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-px text-[10px] font-bold leading-none text-white">{formatTroopCount(gTroops.attack.count)}</span>
+                    </span>
                   )}
-                </p>
+                </div>
               ) : (
                 <p className="mt-1 text-xs font-bold text-red-200/80">{t("dungeonGuardianTroopsGone")}</p>
               )}
@@ -2329,8 +2384,8 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
         <h3 className="font-display text-sm">{t("dungeonMyTroops")}</h3>
         {mine && (mine.attack > 0 || mine.defense > 0) ? (
           <ul className="mt-2 space-y-1 text-sm">
-            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.attack.level)}`} />{t("labTroopAttackName")}: {mine.attack}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
-            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("defense", data.pvp.troops.defense.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.defense.level)}`} />{t("labTroopDefenseName")}: {mine.defense}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
+            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><span className={`flex shrink-0 flex-col overflow-hidden rounded-lg border-2 ${tierBox(data.pvp.troops.attack.level)}`}><span className="relative block"><img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" className="h-7 w-7 object-cover" /><span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[9px] font-bold leading-none text-white">T{data.pvp.troops.attack.level}</span></span><span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-px text-[10px] font-bold leading-none text-white">{formatTroopCount(mine.attack)}</span></span>{t("labTroopAttackName")}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
+            <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><span className={`flex shrink-0 flex-col overflow-hidden rounded-lg border-2 ${tierBox(data.pvp.troops.defense.level)}`}><span className="relative block"><img src={troopImg("defense", data.pvp.troops.defense.level)} alt="" className="h-7 w-7 object-cover" /><span className="absolute left-0 top-0 z-10 rounded-br-md rounded-tl-md bg-black/40 px-1 py-px text-[9px] font-bold leading-none text-white">T{data.pvp.troops.defense.level}</span></span><span className="flex items-center justify-center border-t border-white/10 bg-white/5 py-px text-[10px] font-bold leading-none text-white">{formatTroopCount(mine.defense)}</span></span>{t("labTroopDefenseName")}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
             <li className="text-sm font-bold">{t("dungeonKillsKt", { n: mine.kills, kt: mine.killKt ?? mine.kills })}</li>
           </ul>
         ) : (
