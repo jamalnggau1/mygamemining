@@ -424,6 +424,10 @@ export const dungeonDeployment = pgTable(
     attack: integer("attack").notNull().default(0),
     defense: integer("defense").notNull().default(0),
     kills: integer("kills").notNull().default(0),
+    // Total nilai KT dari kill (2026-12-05, migrasi 0022): tiap
+    // kill bernilai = tier pasukan yang dibunuh (T1 = 1 KT, ...,
+    // T5 = 5 KT). Peringkat 2–5 diurutkan kolom ini, bukan kills.
+    killKt: integer("kill_kt").notNull().default(0),
     isHolder: boolean("is_holder").notNull().default(false),
   },
   (t) => [
@@ -449,6 +453,12 @@ export const dungeonWeek = pgTable("dungeon_week", {
     .notNull(),
   guardianDefeated: boolean("guardian_defeated").notNull().default(false),
   guardianHp: integer("guardian_hp").notNull().default(100),
+  // Sisa pasukan Penjaga Gua minggu ini (2026-12-05, migrasi
+  // 0022): NULL = masih utuh (sama dengan komposisi dasar di
+  // dungeon_guardian_state). Berkurang saat pasukannya dibunuh;
+  // baris dihapus saat settlement (minggu baru = pasukan utuh).
+  guardianTroopAttack: integer("guardian_troop_attack"),
+  guardianTroopDefense: integer("guardian_troop_defense"),
 });
 
 // Statistik evolusi Penjaga Gua (2026-12-01, migrasi 0018): SATU
@@ -463,6 +473,14 @@ export const dungeonGuardianState = pgTable("dungeon_guardian_state", {
   level: integer("level").notNull().default(3),
   maxHp: integer("max_hp").notNull().default(100),
   power: integer("power").notNull().default(40),
+  // Pasukan dasar Penjaga Gua (2026-12-05, migrasi 0022): minggu
+  // 1 = 1x Serbu T2 + 2x Perisai T2. Tier pasukan TERPISAH dari
+  // level badan penjaga. Evolusi: tier +1 (kedua jenis) dan
+  // Perisai +1 tiap minggu yang penjaganya dikalahkan.
+  troopAttackCount: integer("troop_attack_count").notNull().default(1),
+  troopAttackTier: integer("troop_attack_tier").notNull().default(2),
+  troopDefenseCount: integer("troop_defense_count").notNull().default(2),
+  troopDefenseTier: integer("troop_defense_tier").notNull().default(2),
 });
 
 // Pengingat buka Gua Kegelapan (2026-12-04): satu baris per jendela

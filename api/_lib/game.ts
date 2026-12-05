@@ -2067,8 +2067,19 @@ export const DUNGEON_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const DUNGEON_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Hadiah juara 1 (penempati saat penutupan). */
 export const DUNGEON_PRIZE_FIRST_KT = 500;
-/** Hadiah per kill untuk juara 2–5: 1 kill = 1 KT. */
-export const DUNGEON_KILL_KT = 1;
+/** Nilai KT satu kill = TIER pasukan yang dibunuh (2026-12-05,
+ *  owner): T1 = 1 KT, T2 = 2 KT, T3 = 3 KT, T4 = 4 KT, T5 = 5 KT.
+ *  Berlaku untuk pasukan Penjaga Gua dan pasukan lawan PvP.
+ *  Peringkat 2–5 diurutkan TOTAL nilai KT kill (bukan jumlah). */
+export function dungeonKillKtForTier(tier: number): number {
+  return Math.min(5, Math.max(1, Math.round(tier)));
+}
+/** Pasukan dasar Penjaga Gua (2026-12-05, owner): 2x Perisai T2 +
+ *  1x Serbu T2. Tier pasukan TERPISAH dari level badan penjaga. */
+export const DUNGEON_GUARDIAN_TROOPS_BASE = {
+  attack: { count: 1, tier: 2 },
+  defense: { count: 2, tier: 2 },
+} as const;
 /** Statistik DASAR Penjaga Gua (monster NPC, hanya bertahan —
  *  tidak pernah menyerang, tidak pernah mundur). Damage per ronde =
  *  ceil(ATK × HP/maxHp) sebelum dikurangi DEF lawan: HP penuh →
@@ -2087,11 +2098,17 @@ export const DUNGEON_GUARDIAN_LEVEL = 3;
  *  penjaga tetap berdarah. HP 0 → penjaga mati. */
 export const DUNGEON_GUARDIAN_MAX_HP = 100;
 
-/** Statistik Penjaga Gua minggu ini (dasar atau berevolusi). */
+/** Statistik Penjaga Gua minggu ini (dasar atau berevolusi).
+ *  `troops` = komposisi + tier pasukan dasar minggu ini (2026-12-05,
+ *  owner): level badan (Lv) TERPISAH dari tier pasukannya (T). */
 export type DungeonGuardianStats = {
   level: number;
   maxHp: number;
   power: number;
+  troops: {
+    attack: { count: number; tier: number };
+    defense: { count: number; tier: number };
+  };
 };
 /** Statistik dasar (dipakai bila tabel evolusi belum ada —
  *  fail-closed, migrasi 0018). */
@@ -2099,12 +2116,20 @@ export const DUNGEON_GUARDIAN_BASE_STATS: DungeonGuardianStats = {
   level: DUNGEON_GUARDIAN_LEVEL,
   maxHp: DUNGEON_GUARDIAN_MAX_HP,
   power: DUNGEON_GUARDIAN_POWER,
+  troops: {
+    attack: { ...DUNGEON_GUARDIAN_TROOPS_BASE.attack },
+    defense: { ...DUNGEON_GUARDIAN_TROOPS_BASE.defense },
+  },
 };
 /** Kenaikan evolusi per minggu yang dikalahkan (2026-12-01):
- *  level +1, HP maks +25, power +5 — TANPA BATAS. */
+ *  level +1, HP maks +25, power +5 — TANPA BATAS. Pasukan ikut
+ *  berevolusi (2026-12-05, owner): tier +1 (kedua jenis) dan
+ *  Perisai +1 — penjaga "belajar dari pengalaman" dan makin kuat. */
 export const DUNGEON_GUARDIAN_EVOLVE_LEVEL = 1;
 export const DUNGEON_GUARDIAN_EVOLVE_MAX_HP = 25;
 export const DUNGEON_GUARDIAN_EVOLVE_POWER = 5;
+export const DUNGEON_GUARDIAN_EVOLVE_TROOP_TIER = 1;
+export const DUNGEON_GUARDIAN_EVOLVE_TROOP_DEFENSE_COUNT = 1;
 
 /** Damage mentah Penjaga Gua pada HP tertentu, SEBELUM dikurangi
  *  DEF lawan: ceil(ATK × HP/maxHp), minimal 1 — makin sekarat
@@ -2162,6 +2187,10 @@ export type DungeonDeployment = {
   attack: number;
   defense: number;
   kills: number;
+  /** Total nilai KT dari kill (2026-12-05): tiap kill = tier
+   *  pasukan yang dibunuh (T1 = 1 KT ... T5 = 5 KT). Peringkat
+   *  2–5 diurutkan kolom ini. */
+  killKt: number;
   isHolder: boolean;
 };
 
@@ -2180,6 +2209,7 @@ async function loadDungeonDeployments(
       attack: r.attack,
       defense: r.defense,
       kills: r.kills,
+      killKt: r.killKt ?? r.kills,
       isHolder: r.isHolder,
     }));
   } catch {
@@ -2201,19 +2231,41 @@ export async function loadDungeonGuardianStats(
       .where(eq(schema.dungeonGuardianState.id, 1));
     const row = rows[0];
     if (!row) return { ...DUNGEON_GUARDIAN_BASE_STATS };
-    return { level: row.level, maxHp: row.maxHp, power: row.power };
+    return {
+      level: row.level,
+      maxHp: row.maxHp,
+      power: row.power,
+      troops: {
+        attack: {
+          count:
+            row.troopAttackCount ??
+            DUNGEON_GUARDIAN_TROOPS_BASE.attack.count,
+          tier:
+            row.troopAttackTier ??
+            DUNGEON_GUARDIAN_TROOPS_BASE.attack.tier,
+        },
+        defense: {
+          count:
+            row.troopDefenseCount ??
+            DUNGEON_GUARDIAN_TROOPS_BASE.defense.count,
+          tier:
+            row.troopDefenseTier ??
+            DUNGEON_GUARDIAN_TROOPS_BASE.defense.tier,
+        },
+      },
+    };
   } catch {
     return { ...DUNGEON_GUARDIAN_BASE_STATS };
   }
 }
 
 /** Menaikkan statistik evolusi Penjaga Gua SATU tingkat (level +1,
- *  HP maks +25, power +5, tanpa batas) — dipanggil settlement
- *  minggu yang penjaganya DIKALAHKAN, hanya bila klaim deployment
- *  minggu itu berhasil (tepat sekali per minggu; lihat
- *  settleDungeonWeek). Upsert atomik: bila baris belum ada, dibuat
- *  dari dasar + 1 tingkat. Gagal diam-diam bila migrasi 0018
- *  belum jalan. */
+ *  HP maks +25, power +5, tanpa batas; pasukan: tier +1 kedua
+ *  jenis + Perisai +1) — dipanggil settlement minggu yang
+ *  penjaganya DIKALAHKAN, hanya bila klaim deployment minggu itu
+ *  berhasil (tepat sekali per minggu; lihat settleDungeonWeek).
+ *  Upsert atomik: bila baris belum ada, dibuat dari dasar + 1
+ *  tingkat. Gagal diam-diam bila migrasi 0018 belum jalan. */
 async function evolveDungeonGuardian(db: Db): Promise<void> {
   try {
     await db
@@ -2229,6 +2281,17 @@ async function evolveDungeonGuardian(db: Db): Promise<void> {
         power:
           DUNGEON_GUARDIAN_BASE_STATS.power +
           DUNGEON_GUARDIAN_EVOLVE_POWER,
+        troopAttackCount:
+          DUNGEON_GUARDIAN_TROOPS_BASE.attack.count,
+        troopAttackTier:
+          DUNGEON_GUARDIAN_TROOPS_BASE.attack.tier +
+          DUNGEON_GUARDIAN_EVOLVE_TROOP_TIER,
+        troopDefenseCount:
+          DUNGEON_GUARDIAN_TROOPS_BASE.defense.count +
+          DUNGEON_GUARDIAN_EVOLVE_TROOP_DEFENSE_COUNT,
+        troopDefenseTier:
+          DUNGEON_GUARDIAN_TROOPS_BASE.defense.tier +
+          DUNGEON_GUARDIAN_EVOLVE_TROOP_TIER,
       })
       .onConflictDoUpdate({
         target: [schema.dungeonGuardianState.id],
@@ -2236,6 +2299,9 @@ async function evolveDungeonGuardian(db: Db): Promise<void> {
           level: sql`${schema.dungeonGuardianState.level} + ${DUNGEON_GUARDIAN_EVOLVE_LEVEL}`,
           maxHp: sql`${schema.dungeonGuardianState.maxHp} + ${DUNGEON_GUARDIAN_EVOLVE_MAX_HP}`,
           power: sql`${schema.dungeonGuardianState.power} + ${DUNGEON_GUARDIAN_EVOLVE_POWER}`,
+          troopAttackTier: sql`${schema.dungeonGuardianState.troopAttackTier} + ${DUNGEON_GUARDIAN_EVOLVE_TROOP_TIER}`,
+          troopDefenseTier: sql`${schema.dungeonGuardianState.troopDefenseTier} + ${DUNGEON_GUARDIAN_EVOLVE_TROOP_TIER}`,
+          troopDefenseCount: sql`${schema.dungeonGuardianState.troopDefenseCount} + ${DUNGEON_GUARDIAN_EVOLVE_TROOP_DEFENSE_COUNT}`,
         },
       });
   } catch {
@@ -2244,9 +2310,11 @@ async function evolveDungeonGuardian(db: Db): Promise<void> {
 }
 
 /** State Penjaga Gua minggu ini (dengan statistik evolusi saat
- *  ini). Baris tidak ada = penjaga hidup HP penuh. Migrasi
- *  0016/0017 belum jalan → penjaga dianggap hidup HP penuh
- *  (fail-closed). Penjaga yang sudah kalah dilaporkan HP 0. */
+ *  ini). Baris tidak ada = penjaga hidup HP penuh + pasukan utuh.
+ *  Migrasi 0016/0017 belum jalan → penjaga dianggap hidup HP penuh
+ *  (fail-closed). Penjaga yang sudah kalah dilaporkan HP 0.
+ *  `troops` = SISA pasukan minggu ini (jumlah berkurang saat
+ *  dibunuh; tier dari statistik evolusi, sama sepanjang minggu). */
 async function loadDungeonGuardian(
   db: Db,
   weekStart: Date,
@@ -2256,8 +2324,16 @@ async function loadDungeonGuardian(
   level: number;
   maxHp: number;
   power: number;
+  troops: {
+    attack: { count: number; tier: number };
+    defense: { count: number; tier: number };
+  };
 }> {
   const stats = await loadDungeonGuardianStats(db);
+  const troopsFull = {
+    attack: { ...stats.troops.attack },
+    defense: { ...stats.troops.defense },
+  };
   try {
     const rows = await db
       .select()
@@ -2265,16 +2341,27 @@ async function loadDungeonGuardian(
       .where(eq(schema.dungeonWeek.weekStart, weekStart));
     const row = rows[0];
     if (!row)
-      return { defeated: false, hp: stats.maxHp, ...stats };
+      return { defeated: false, hp: stats.maxHp, ...stats, troops: troopsFull };
+    const troops = {
+      attack: {
+        count: row.guardianTroopAttack ?? stats.troops.attack.count,
+        tier: stats.troops.attack.tier,
+      },
+      defense: {
+        count: row.guardianTroopDefense ?? stats.troops.defense.count,
+        tier: stats.troops.defense.tier,
+      },
+    };
     if (row.guardianDefeated)
-      return { defeated: true, hp: 0, ...stats };
+      return { defeated: true, hp: 0, ...stats, troops };
     return {
       defeated: false,
       hp: row.guardianHp ?? stats.maxHp,
       ...stats,
+      troops,
     };
   } catch {
-    return { defeated: false, hp: stats.maxHp, ...stats };
+    return { defeated: false, hp: stats.maxHp, ...stats, troops: troopsFull };
   }
 }
 
@@ -2288,13 +2375,17 @@ async function isDungeonGuardianDefeated(
   return (await loadDungeonGuardian(db, weekStart)).defeated;
 }
 
-/** Simpan HP Penjaga Gua minggu ini (upsert). HP 0 juga menandai
- *  penjaga kalah (sekali kalah, tidak kembali sampai minggu baru).
- *  Gagal diam-diam bila migrasi 0016/0017 belum jalan. */
+/** Simpan HP + sisa pasukan Penjaga Gua minggu ini (upsert). HP 0
+ *  juga menandai penjaga kalah (sekali kalah, tidak kembali sampai
+ *  minggu baru). Pasukan yang dibunuh berkurang (null = biarkan
+ *  nilai lama/utuh). Gagal diam-diam bila migrasi 0016/0017
+ *  belum jalan. */
 async function saveDungeonGuardian(
   db: Db,
   weekStart: Date,
   hp: number,
+  troopAttack?: number,
+  troopDefense?: number,
 ): Promise<void> {
   try {
     const clamped = Math.max(0, hp);
@@ -2304,10 +2395,21 @@ async function saveDungeonGuardian(
         weekStart,
         guardianDefeated: clamped <= 0,
         guardianHp: clamped,
+        guardianTroopAttack: troopAttack,
+        guardianTroopDefense: troopDefense,
       })
       .onConflictDoUpdate({
         target: [schema.dungeonWeek.weekStart],
-        set: { guardianDefeated: clamped <= 0, guardianHp: clamped },
+        set: {
+          guardianDefeated: clamped <= 0,
+          guardianHp: clamped,
+          ...(troopAttack !== undefined
+            ? { guardianTroopAttack: troopAttack }
+            : {}),
+          ...(troopDefense !== undefined
+            ? { guardianTroopDefense: troopDefense }
+            : {}),
+        },
       });
   } catch {
     // migrasi 0016/0017 belum jalan
@@ -2348,6 +2450,7 @@ async function saveDungeonDeployment(
       attack: dep.attack,
       defense: dep.defense,
       kills: dep.kills,
+      killKt: dep.killKt,
       isHolder: dep.isHolder,
     })
     .onConflictDoUpdate({
@@ -2359,6 +2462,7 @@ async function saveDungeonDeployment(
         attack: dep.attack,
         defense: dep.defense,
         kills: dep.kills,
+        killKt: dep.killKt,
         isHolder: dep.isHolder,
       },
     });
@@ -2404,6 +2508,7 @@ async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
       attack: r.attack,
       defense: r.defense,
       kills: r.kills,
+      killKt: r.killKt ?? r.kills,
       isHolder: r.isHolder,
     }));
   } catch {
@@ -2447,17 +2552,21 @@ async function settleDungeonWeek(db: Db, weekStart: Date): Promise<void> {
       );
     }
   }
-  // Juara 2–5 = 4 pembunuh terbanyak DI LUAR juara 1, kill > 0:
-  // 1 kill = 1 KT. Seri kill = id pemain terkecil dulu (deterministik).
+  // Juara 2–5 = 4 pembunuh dengan NILAI KT kill terbanyak DI LUAR
+  // juara 1, killKt > 0 (2026-12-05, owner): tiap kill bernilai
+  // tier pasukannya (T1 = 1 KT ... T5 = 5 KT) — peringkat pakai
+  // total nilai KT, bukan jumlah kill. Seri nilai KT = kill
+  // terbanyak dulu, lalu id pemain terkecil (deterministik).
   const byKills = [...deps].sort(
-    (a, b) => b.kills - a.kills || a.playerId - b.playerId,
+    (a, b) =>
+      b.killKt - a.killKt || b.kills - a.kills || a.playerId - b.playerId,
   );
   const killWinners = byKills
-    .filter((d) => d.playerId !== holder?.playerId && d.kills > 0)
+    .filter((d) => d.playerId !== holder?.playerId && d.killKt > 0)
     .slice(0, 4);
   for (let i = 0; i < killWinners.length; i++) {
     const dep = killWinners[i]!;
-    const prizeKt = dep.kills * DUNGEON_KILL_KT;
+    const prizeKt = dep.killKt;
     const row = await loadPlayerRowOrNull(db, dep.playerId);
     if (!row) continue;
     await db
@@ -4163,12 +4272,17 @@ export const gameActions = {
           hp: z.number(),
           maxHp: z.number(),
           level: z.number(),
+          troops: z.object({
+            attack: z.object({ count: z.number(), tier: z.number() }),
+            defense: z.object({ count: z.number(), tier: z.number() }),
+          }),
         }),
         myDeployment: z
           .object({
             attack: z.number(),
             defense: z.number(),
             kills: z.number(),
+            killKt: z.number(),
             isHolder: z.boolean(),
             attackPower: z.number(),
             defensePower: z.number(),
@@ -4180,11 +4294,11 @@ export const gameActions = {
             playerId: z.number(),
             name: z.string(),
             kills: z.number(),
+            killKt: z.number(),
           }),
         ),
         prizes: z.object({
           firstKt: z.number(),
-          killKt: z.number(),
         }),
       }),
       // Ringkasan Kendali untuk admin (null untuk pemain biasa):
@@ -4458,6 +4572,7 @@ export const gameActions = {
               attack: dungeonMyDep.attack,
               defense: dungeonMyDep.defense,
               kills: dungeonMyDep.kills,
+              killKt: dungeonMyDep.killKt,
               isHolder: dungeonMyDep.isHolder,
               attackPower: troopDps(
                 dungeonMyDep.attack,
@@ -4476,19 +4591,27 @@ export const gameActions = {
           hp: dungeonGuardian.hp,
           maxHp: dungeonGuardian.maxHp,
           level: dungeonGuardian.level,
+          // Pasukan Penjaga Gua minggu ini (2026-12-05, owner) —
+          // TERLIHAT penyerang sebelum menyerang: jumlah + tier.
+          troops: dungeonGuardian.troops,
         },
         leaderboard: [...dungeonDeps]
-          .sort((a, b) => b.kills - a.kills || a.playerId - b.playerId)
+          .sort(
+            (a, b) =>
+              b.killKt - a.killKt ||
+              b.kills - a.kills ||
+              a.playerId - b.playerId,
+          )
           .slice(0, 5)
           .map((d, i) => ({
             rank: i + 1,
             playerId: d.playerId,
             name: dungeonNames.get(d.playerId) ?? "Pemain",
             kills: d.kills,
+            killKt: d.killKt,
           })),
         prizes: {
           firstKt: DUNGEON_PRIZE_FIRST_KT,
-          killKt: DUNGEON_KILL_KT,
         },
       };
       const remainingSec = job ? Math.max(0, Math.ceil((job.endsAt - now) / 1000)) : 0;
@@ -5470,7 +5593,9 @@ export const gameActions = {
         db,
         p.id,
         "pvp_troop",
-        S.logPvpResearchStart(label, targetLevel),
+        args.kind === "level"
+          ? S.logPvpResearchStartTier(label, targetLevel)
+          : S.logPvpResearchStart(label, targetLevel),
         -cost,
       );
       return {
@@ -5584,7 +5709,9 @@ export const gameActions = {
         db,
         p.id,
         "pvp_troop",
-        S.logPvpResearchDone(label, research.targetLevel),
+        research.kind === "level"
+          ? S.logPvpResearchDoneTier(label, research.targetLevel)
+          : S.logPvpResearchDone(label, research.targetLevel),
         null,
       );
       return {
@@ -6141,6 +6268,7 @@ export const gameActions = {
         attack: 0,
         defense: 0,
         kills: 0,
+        killKt: 0,
         isHolder: false,
       };
       await adjustCampTroops(db, p.id, "attack", -args.attack);
@@ -6174,7 +6302,7 @@ export const gameActions = {
 
   dungeonChallenge: defineGameAction({
     description:
-      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones in a deterministic round-by-round battle (2026-12-03, troop stats) — each drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender; a side whose HP reaches 30% retreats (loses, survivors go home); the winner also loses troops from HP lost. If nobody holds the cave yet, the fight is against the Guardian of the Cave instead (base Lv 3, HP 100, ATK 40, SPD 14, defense only, never retreats — the Guardian EVOLVES: each week it is defeated, next week's Guardian is level +1, max HP +25, ATK +5, with no cap) — every attack is one full battle: the Guardian bleeds (its damage per round is ceil(ATK × HP/maxHp), so the more wounded it is the weaker it gets) and the attacker retreats at 30% HP if it cannot kill it. HP 0 kills the Guardian and the challenger occupies the cave for the week. The winner's kills grow by the loser's casualties only (the winner's own casualties never count as kills; Guardian fights give no kills either way). If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
+      "Challenges the current dungeon holder: the challenger's DEPLOYED Attack Drones fight the holder's DEPLOYED Defense Drones in a deterministic round-by-round battle (2026-12-03, troop stats) — each drone deals ATK × SPD/10 − enemy DEF per drone (min 1); faster side strikes first, tie goes to the defender; a side whose HP reaches 30% retreats (loses, survivors go home); the winner also loses troops from HP lost. If nobody holds the cave yet, the fight is against the Guardian of the Cave and ITS TROOPS instead (base Lv 3, HP 100, ATK 40, SPD 14, defense only, never retreats, plus 2x Shield T2 + 1x Assault T2 — the Guardian EVOLVES: each week it is defeated, next week's Guardian is level +1, max HP +25, ATK +5, troops tier +1 and +1 Shield, with no cap) — the attack runs in three phases (Guardian Shields, then Guardian Assaults, then the Guardian body): the Guardian bleeds (its damage per round is ceil(ATK × HP/maxHp), so the more wounded it is the weaker it gets) and the attacker retreats at 30% HP if it cannot kill it. HP 0 kills the Guardian and the challenger occupies the cave for the week. The winner's kills grow by the loser's casualties only (the winner's own casualties never count as kills); each kill is worth the killed troop's tier in KT (T1 = 1 KT ... T5 = 5 KT), and Guardian-troop kills count even if the attacker retreats. If the challenger wins against a holder, the holder is displaced — their remaining Defense returns to camp, their Attack stays deployed in the arena (ready to strike back) — and the challenger becomes the holder. If the challenger loses, their remaining Attack returns to camp.",
     request: z.object({}),
     response: resultShape.extend({
       won: z.boolean(),
@@ -6184,9 +6312,20 @@ export const gameActions = {
       defenderIsGuardian: z.boolean(),
       dead: z.number(),
       myKills: z.number(),
+      // Total nilai KT dari kill-ku minggu ini (2026-12-05: tiap
+      // kill = tier pasukan yang dibunuh).
+      myKillKt: z.number(),
       isHolder: z.boolean(),
       // HP Penjaga Gua setelah serangan ini (null bila lawannya penempati).
       guardianHp: z.number().nullable(),
+      // Sisa pasukan Penjaga Gua setelah serangan ini (null bila
+      // lawannya penempati).
+      guardianTroops: z
+        .object({
+          attack: z.object({ count: z.number(), tier: z.number() }),
+          defense: z.object({ count: z.number(), tier: z.number() }),
+        })
+        .nullable(),
     }),
     async handler(_args, session) {
       const db = getDb();
@@ -6203,8 +6342,13 @@ export const gameActions = {
         defenderIsGuardian: false,
         dead: 0,
         myKills: 0,
+        myKillKt: 0,
         isHolder: false,
         guardianHp: null as number | null,
+        guardianTroops: null as {
+          attack: { count: number; tier: number };
+          defense: { count: number; tier: number };
+        } | null,
       });
       await settleDungeonWeeks(db, dungeonNow());
       const nowMs = dungeonNow();
@@ -6215,56 +6359,167 @@ export const gameActions = {
       if (!mine || mine.attack <= 0) return fail(S.errDungeonNoAttack);
       const holder = deps.find((d) => d.isHolder) ?? null;
       if (!holder) {
-        // Tidak ada penempati — lawannya Penjaga Gua (monster NPC,
-        // dasar Lv 3, HP 100, ATK 40, SPD 14, hanya bertahan, TIDAK
-        // mundur; berevolusi tiap minggu yang dikalahkan). Satu
-        // serangan = satu simulasi penuh: penjaga berdarah (damage
-        // per ronde = ceil(ATK × HP/maxHp), makin sekarat makin
-        // lemah), penyerang mundur di 30% HP bila tidak membunuhnya.
-        // HP 0 → penjaga mati → penantang menempati. Penjaga sudah
-        // kalah minggu ini → tidak ada yang bisa diserang ("kirim
-        // pasukan dulu").
+        // Tidak ada penempati — lawannya Penjaga Gua + PASUKANNYA
+        // (2026-12-05, owner): badan (dasar Lv 3, HP 100, ATK 40,
+        // SPD 14, hanya bertahan, TIDAK mundur; berevolusi tiap
+        // minggu yang dikalahkan) + regu (minggu 1: 2x Perisai T2
+        // + 1x Serbu T2). Satu challenge = TIGA fase berurutan:
+        // (1) Serbu penyerang vs Perisai penjaga (tembok
+        // pelindung), (2) vs Serbu penjaga, (3) vs badan penjaga.
+        // Pasukan penjaga TIDAK mundur (bertarung sampai HP 0) —
+        // tiap yang gugur = 1 kill bernilai tier-nya (T2 = 2 KT),
+        // dihitung walau penyerang akhirnya mundur. Penyerang
+        // mundur di 30% HP di fase mana pun bila tidak menang.
+        // Semua pasukan + badan habis → penjaga mati → penantang
+        // menempati. Penjaga sudah kalah minggu ini → tidak ada
+        // yang bisa diserang ("kirim pasukan dulu").
         const g = await loadDungeonGuardian(db, weekStart);
         if (g.defeated) return fail(S.errDungeonNoHolder);
         const myTroops = await loadTroops(db, p.id);
         const attStats = troopStats("attack", myTroops.attack.level);
         const defenderName = S.dungeonGuardianName;
-        // Angka di log: damage penyerang per ronde (vs DEF penjaga 0)
-        // vs damage mentah penjaga per ronde (sebelum DEF).
+        // Angka di log: damage penyerang per ronde (mentah, sebelum
+        // DEF) vs damage mentah penjaga per ronde (badan + pasukan,
+        // sebelum DEF penyerang).
         const attackerPower = Math.round(
           mine.attack * attStats.atk * (attStats.spd / 10),
         );
-        const defenderPower = dungeonGuardianPower(g.hp, g);
-        const battle = simulateBattle(
-          { count: mine.attack, kind: "attack", level: myTroops.attack.level },
-          {
-            count: 1,
-            kind: "defense",
-            level: g.level,
-            stats: { atk: g.power, def: 0, hp: g.maxHp, spd: DUNGEON_GUARDIAN_SPD, lootPct: 0 },
-            startHp: g.hp,
-            maxHp: g.maxHp,
-            canRetreat: false,
-            damageFn: (def, frac) => Math.max(1, Math.ceil(g.power * frac) - def),
-          },
+        const gDefStats = troopStats("defense", g.troops.defense.tier);
+        const gAttStats = troopStats("attack", g.troops.attack.tier);
+        const defenderPower = Math.round(
+          dungeonGuardianPower(g.hp, g) +
+            g.troops.defense.count *
+              gDefStats.atk *
+              (gDefStats.spd / 10) +
+            g.troops.attack.count *
+              gAttStats.atk *
+              (gAttStats.spd / 10),
         );
-        const won = battle.winner === "a"; // penjaga mati
-        const hpAfter = Math.max(0, Math.round(battle.bHpLeft));
-        const damage = g.hp - hpAfter;
-        const dead = battle.aLost; // korban Serbu penyerang
+        // Korban penyerang menumpuk antar-fase; yang selamat lanjut
+        // ke fase berikut dengan HP penuh (model yang sama dengan
+        // pulang ke camp). Kill pasukan penjaga dihitung per fase.
+        let attackLeft = mine.attack;
+        let dead = 0;
+        let guardianKills = 0;
+        let guardianKillKt = 0;
+        let damage = 0;
+        let troopsAttackLeft = g.troops.attack.count;
+        let troopsDefenseLeft = g.troops.defense.count;
+        let hpAfter = g.hp;
+        let won = false;
+        let retreated = false;
+        // Fase 1: vs Perisai penjaga.
+        if (troopsDefenseLeft > 0 && attackLeft > 0) {
+          const startHp = troopsDefenseLeft * gDefStats.hp;
+          const battle = simulateBattle(
+            {
+              count: attackLeft,
+              kind: "attack",
+              level: myTroops.attack.level,
+            },
+            {
+              count: troopsDefenseLeft,
+              kind: "defense",
+              level: g.troops.defense.tier,
+              canRetreat: false,
+            },
+          );
+          dead += battle.aLost;
+          attackLeft -= battle.aLost;
+          const troopsLost = battle.bLost;
+          troopsDefenseLeft -= troopsLost;
+          guardianKills += troopsLost;
+          guardianKillKt +=
+            troopsLost * dungeonKillKtForTier(g.troops.defense.tier);
+          damage += Math.round(startHp - battle.bHpLeft);
+          if (battle.winner !== "a") retreated = true;
+        }
+        // Fase 2: vs Serbu penjaga.
+        if (!retreated && troopsAttackLeft > 0 && attackLeft > 0) {
+          const startHp = troopsAttackLeft * gAttStats.hp;
+          const battle = simulateBattle(
+            {
+              count: attackLeft,
+              kind: "attack",
+              level: myTroops.attack.level,
+            },
+            {
+              count: troopsAttackLeft,
+              kind: "attack",
+              level: g.troops.attack.tier,
+              canRetreat: false,
+            },
+          );
+          dead += battle.aLost;
+          attackLeft -= battle.aLost;
+          const troopsLost = battle.bLost;
+          troopsAttackLeft -= troopsLost;
+          guardianKills += troopsLost;
+          guardianKillKt +=
+            troopsLost * dungeonKillKtForTier(g.troops.attack.tier);
+          damage += Math.round(startHp - battle.bHpLeft);
+          if (battle.winner !== "a") retreated = true;
+        }
+        // Fase 3: vs badan penjaga (model lama: satu unit, damage
+        // = ceil(power × HP/maxHp), tidak mundur).
+        if (!retreated && attackLeft > 0) {
+          const battle = simulateBattle(
+            {
+              count: attackLeft,
+              kind: "attack",
+              level: myTroops.attack.level,
+            },
+            {
+              count: 1,
+              kind: "defense",
+              level: g.level,
+              stats: {
+                atk: g.power,
+                def: 0,
+                hp: g.maxHp,
+                spd: DUNGEON_GUARDIAN_SPD,
+                lootPct: 0,
+              },
+              startHp: g.hp,
+              maxHp: g.maxHp,
+              canRetreat: false,
+              damageFn: (def, frac) =>
+                Math.max(1, Math.ceil(g.power * frac) - def),
+            },
+          );
+          won = battle.winner === "a"; // badan mati
+          hpAfter = Math.max(0, Math.round(battle.bHpLeft));
+          damage += g.hp - hpAfter;
+          dead += battle.aLost;
+          attackLeft -= battle.aLost;
+        }
         if (won) {
-          mine.attack -= dead;
+          mine.attack = attackLeft;
         } else {
-          const attackLeft = mine.attack - dead;
           if (attackLeft > 0)
             await adjustCampTroops(db, p.id, "attack", attackLeft);
           mine.attack = 0;
         }
-        await saveDungeonGuardian(db, weekStart, hpAfter);
+        mine.kills += guardianKills;
+        mine.killKt += guardianKillKt;
+        await saveDungeonGuardian(
+          db,
+          weekStart,
+          hpAfter,
+          troopsAttackLeft,
+          troopsDefenseLeft,
+        );
         if (hpAfter <= 0) mine.isHolder = true;
         await saveDungeonDeployment(db, mine);
+        const guardianTroopsAfter = {
+          attack: { count: troopsAttackLeft, tier: g.troops.attack.tier },
+          defense: {
+            count: troopsDefenseLeft,
+            tier: g.troops.defense.tier,
+          },
+        };
         if (hpAfter <= 0) {
-          // Penjaga mati — penantang menempati (tanpa kill).
+          // Penjaga mati — penantang menempati.
           await logActivity(
             db,
             p.id,
@@ -6278,8 +6533,9 @@ export const gameActions = {
             null,
           );
         } else {
-          // Mundur: penjaga berdarah tapi masih hidup, Serbu yang
-          // selamat pulang ke camp.
+          // Mundur: penjaga (badan/pasukan) berdarah tapi masih
+          // hidup, Serbu yang selamat pulang ke camp. Kill pasukan
+          // penjaga yang gugur tetap dihitung.
           await logActivity(
             db,
             p.id,
@@ -6305,8 +6561,10 @@ export const gameActions = {
           defenderIsGuardian: true,
           dead,
           myKills: mine.kills,
+          myKillKt: mine.killKt,
           isHolder: mine.isHolder,
           guardianHp: hpAfter,
+          guardianTroops: guardianTroopsAfter,
         };
       }
       if (holder.playerId === p.id)
@@ -6343,10 +6601,12 @@ export const gameActions = {
         holder.isHolder = false;
         await saveDungeonDeployment(db, holder);
         // Pemenang juga berdarah (dari HP) — TIDAK masuk hitungan
-        // kill (kill = korban Perisai saja).
+        // kill (kill = korban Perisai saja). Nilai kill = tier
+        // Perisai yang dibunuh (2026-12-05).
         const winnerDead = battle.aLost;
         mine.attack -= winnerDead;
         mine.kills += dead;
+        mine.killKt += dead * dungeonKillKtForTier(holderTroops.defense.level);
         mine.isHolder = true;
         await saveDungeonDeployment(db, mine);
         // Log + notifikasi digusur untuk penempati lama (bahasanya).
@@ -6392,14 +6652,17 @@ export const gameActions = {
           defenderIsGuardian: false,
           dead,
           myKills: mine.kills,
+          myKillKt: mine.killKt,
           isHolder: true,
           guardianHp: null,
+          guardianTroops: null,
         };
       }
       // Kalah: korban di Serbu-ku (dari HP); sisanya pulang ke camp.
       // Perisai-ku (bila ada) tetap terdeploy. Kill penempati
       // bertambah (korban Serbu-ku saja — korban Perisai penempati
-      // TIDAK dihitung kill).
+      // TIDAK dihitung kill). Nilai kill = tier Serbu-ku
+      // (2026-12-05).
       const dead = battle.aLost;
       const attackLeft = mine.attack - dead;
       if (attackLeft > 0)
@@ -6407,6 +6670,7 @@ export const gameActions = {
       mine.attack = 0;
       await saveDungeonDeployment(db, mine);
       holder.kills += dead;
+      holder.killKt += dead * dungeonKillKtForTier(myTroops.attack.level);
       // Pemenang juga berdarah (dari HP) — penempati TETAP menempati
       // walau Perisainya habis (0 defense).
       holder.defense -= battle.bLost;
@@ -6421,8 +6685,10 @@ export const gameActions = {
         defenderIsGuardian: false,
         dead,
         myKills: mine.kills,
+        myKillKt: mine.killKt,
         isHolder: false,
         guardianHp: null,
+        guardianTroops: null,
       };
     },
   }),

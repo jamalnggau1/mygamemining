@@ -451,6 +451,10 @@ export interface ServerStrings {
   logPvpTrainCancel: (name: string) => string;
   logPvpResearchStart: (name: string, level: number) => string;
   logPvpResearchDone: (name: string, level: number) => string;
+  // Varian tier (2026-12-05): riset PASUKAN (kind "level") memakai
+  // T, riset camp/kecepatan/upgrade tetap "level".
+  logPvpResearchStartTier: (name: string, tier: number) => string;
+  logPvpResearchDoneTier: (name: string, tier: number) => string;
   logPvpResearchCancel: (name: string) => string;
   // Dungeon Mingguan "Gua Kegelapan" (2026-11-30): hadiah (Log
   // Ekonomi — KT masuk) + digusur (Log Misi — pertempuran).
@@ -555,7 +559,7 @@ const id: ServerStrings = {
   errPvpTroopNone: (name) =>
     `Kamu belum memiliki ${name} — latih dulu di Hangar sebelum meneliti levelnya.`,
   errPvpTroopMaxCount: (name) => `${name} sudah mencapai jumlah maksimum.`,
-  errPvpTroopMaxLevel: (name) => `${name} sudah level maksimum.`,
+  errPvpTroopMaxLevel: (name) => `${name} sudah mencapai T5 (tier maksimum).`,
   errPvpTrainingBusy:
     "Masih ada drone yang sedang dilatih — tunggu sampai selesai atau batalkan dulu.",
   errPvpNoTraining: "Tidak ada drone yang sedang dilatih.",
@@ -701,7 +705,7 @@ const id: ServerStrings = {
   nudgeText: (remainingPct) =>
     `⛏️ <b>Asteroidmu menunggumu!</b>\nSudah 3 hari kamu tidak menambang di ASTRA MINING.\n${remainingPct <= 0 ? "💰 Saldo KT-mu sudah cukup — <b>kamu bisa menarik USDT sekarang!</b>" : `📈 <b>Tinggal ${remainingPct}% lagi kamu bisa menarik USDT!</b>`}\nBuka game dan lanjutkan ekspedisimu.`,
   dungeonReminderText: () =>
-    `⚔️ <b>Gua Kegelapan buka 5 jam lagi!</b>\n\nSabtu 00:00 – Minggu 23:59 WITA. Siapkan Drone Serbu-mu, rebut guanya, dan menangkan <b>500 KT</b>! Peringkat 2–5 juga dapat <b>1 KT per kill</b>.`,
+    `⚔️ <b>Gua Kegelapan buka 5 jam lagi!</b>\n\nSabtu 00:00 – Minggu 23:59 WITA. Siapkan Drone Serbu-mu, rebut guanya, dan menangkan <b>500 KT</b>! Peringkat 2–5 juga dapat KT sesuai tier kill-nya (<b>T1 1 KT – T5 5 KT</b>).`,
   playBtn: "Mainkan",
   logWdReject: (id, kt) =>
     `WD #${id} ditolak — ${fmtNum(kt, "id")} KT dikembalikan ke saldo pemain.`,
@@ -764,6 +768,10 @@ const id: ServerStrings = {
     `Riset ${name} ke level ${level} dimulai di Lab.`,
   logPvpResearchDone: (name, level) =>
     `Riset ${name} selesai — sekarang level ${level}.`,
+  logPvpResearchStartTier: (name, tier) =>
+    `Riset ${name} ke T${tier} dimulai di Lab.`,
+  logPvpResearchDoneTier: (name, tier) =>
+    `Riset ${name} selesai — sekarang T${tier}.`,
   logPvpResearchCancel: (name) => `Riset ${name} dibatalkan, KT kembali.`,
   logPvpLootGain: (lootKt) =>
     `Rampasan PvP senilai ${fmtNum(lootKt, "id")} KT masuk ke kargomu.`,
@@ -883,7 +891,7 @@ const en: ServerStrings = {
   errPvpTroopNone: (name) =>
     `You do not own any ${name} yet — train one in the Hangar before researching its level.`,
   errPvpTroopMaxCount: (name) => `${name} is already at the maximum count.`,
-  errPvpTroopMaxLevel: (name) => `${name} is already at max level.`,
+  errPvpTroopMaxLevel: (name) => `${name} is already at T5 (max tier).`,
   errPvpTrainingBusy:
     "A drone is still training — wait for it to finish or cancel it first.",
   errPvpNoTraining: "No drone is currently training.",
@@ -1030,7 +1038,7 @@ const en: ServerStrings = {
   nudgeText: (remainingPct) =>
     `⛏️ <b>Your asteroid is waiting!</b>\nYou haven't mined in ASTRA MINING for 3 days.\n${remainingPct <= 0 ? "💰 Your KT balance is enough — <b>you can withdraw USDT now!</b>" : `📈 <b>Only ${remainingPct}% left until you can withdraw USDT!</b>`}\nOpen the game and continue your expedition.`,
   dungeonReminderText: () =>
-    `⚔️ <b>The Dark Cave opens in 5 hours!</b>\n\nSaturday 00:00 – Sunday 23:59 WITA. Ready your Assault Drones, seize the cave, and win <b>500 KT</b>! Ranks 2–5 also earn <b>1 KT per kill</b>.`,
+    `⚔️ <b>The Dark Cave opens in 5 hours!</b>\n\nSaturday 00:00 – Sunday 23:59 WITA. Ready your Assault Drones, seize the cave, and win <b>500 KT</b>! Ranks 2–5 also earn KT by kill tier (<b>T1 1 KT – T5 5 KT</b>).`,
   playBtn: "Play",
   logWdReject: (id, kt) =>
     `WD #${id} rejected — ${fmtNum(kt, "en")} KT refunded to the player's balance.`,
@@ -1093,6 +1101,10 @@ const en: ServerStrings = {
     `Research ${name} to level ${level} started in the Lab.`,
   logPvpResearchDone: (name, level) =>
     `Research ${name} finished — now level ${level}.`,
+  logPvpResearchStartTier: (name, tier) =>
+    `Research ${name} to T${tier} started in the Lab.`,
+  logPvpResearchDoneTier: (name, tier) =>
+    `Research ${name} finished — now T${tier}.`,
   logPvpResearchCancel: (name) => `Research ${name} cancelled, KT refunded.`,
   logPvpLootGain: (lootKt) =>
     `PvP loot worth ${fmtNum(lootKt, "en")} KT added to your cargo.`,
@@ -1213,7 +1225,7 @@ const ru: ServerStrings = {
   errPvpTroopNone: (name) =>
     `У тебя ещё нет: ${name} — сначала обучи в Ангаре, потом исследуй уровень.`,
   errPvpTroopMaxCount: (name) => `${name} уже в максимальном количестве.`,
-  errPvpTroopMaxLevel: (name) => `${name} уже на максимальном уровне.`,
+  errPvpTroopMaxLevel: (name) => `${name} уже T5 (максимальный тир).`,
   errPvpTrainingBusy:
     "Дрон ещё обучается — дождись окончания или отмени обучение.",
   errPvpNoTraining: "Сейчас ни один дрон не обучается.",
@@ -1359,7 +1371,7 @@ const ru: ServerStrings = {
   nudgeText: (remainingPct) =>
     `⛏️ <b>Твой астероид ждёт тебя!</b>\nТы не добывал в ASTRA MINING уже 3 дня.\n${remainingPct <= 0 ? "💰 Твоего баланса KT уже хватает — <b>ты можешь вывести USDT прямо сейчас!</b>" : `📈 <b>Осталось всего ${remainingPct}% до вывода USDT!</b>`}\nОткрой игру и продолжи экспедицию.`,
   dungeonReminderText: () =>
-    `⚔️ <b>Тёмная пещера откроется через 5 часов!</b>\n\nСуббота 00:00 – воскресенье 23:59 WITA. Готовь штурмовых дронов, захвати пещеру и выиграй <b>500 KT</b>! Места 2–5 тоже получат <b>1 KT за убийство</b>.`,
+    `⚔️ <b>Тёмная пещера откроется через 5 часов!</b>\n\nСуббота 00:00 – воскресенье 23:59 WITA. Готовь штурмовых дронов, захвати пещеру и выиграй <b>500 KT</b>! Места 2–5 тоже получат KT по тиру убийства (<b>T1 1 KT – T5 5 KT</b>).`,
   playBtn: "Играть",
   logWdReject: (id, kt) =>
     `Вывод #${id} отклонён — ${fmtNum(kt, "ru")} KT возвращены на баланс игрока.`,
@@ -1422,6 +1434,10 @@ const ru: ServerStrings = {
     `Исследование: ${name} до уровня ${level} — началось в Лаборатории.`,
   logPvpResearchDone: (name, level) =>
     `Исследование: ${name} — готово, теперь уровень ${level}.`,
+  logPvpResearchStartTier: (name, tier) =>
+    `Исследование: ${name} до T${tier} — началось в Лаборатории.`,
+  logPvpResearchDoneTier: (name, tier) =>
+    `Исследование: ${name} — готово, теперь T${tier}.`,
   logPvpResearchCancel: (name) => `Исследование: ${name} — отменено, KT возвращены.`,
   logPvpLootGain: (lootKt) =>
     `Добыча PvP на ${fmtNum(lootKt, "ru")} KT добавлена в твой груз.`,

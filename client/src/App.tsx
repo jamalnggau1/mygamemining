@@ -1324,11 +1324,11 @@ export function App() {
   });
   const startResearch = useMutation({
     mutationFn: (args: { kind: "level" | "camp" | "speed" | "upgrade"; troopKind: "attack" | "defense" | null; upgradeId: string | null }) => api.startResearch(args),
-    onSuccess: (r, args) => { if (r.ok) playCoin(); showResult(r.ok, r.error, r.ok ? t("labResearchDone", { name: args.kind === "level" ? (args.troopKind === "attack" ? t("labTroopAttackName") : t("labTroopDefenseName")) : args.kind === "camp" ? t("labResearchCamp") : args.kind === "speed" ? t("labResearchSpeed") : (data.upgrades.find((u) => u.id === args.upgradeId)?.name ?? ""), level: r.research?.targetLevel ?? 0 }) : null); refresh(); },
+    onSuccess: (r, args) => { if (r.ok) playCoin(); showResult(r.ok, r.error, r.ok ? t(args.kind === "level" ? "labResearchDoneTier" : "labResearchDone", { name: args.kind === "level" ? (args.troopKind === "attack" ? t("labTroopAttackName") : t("labTroopDefenseName")) : args.kind === "camp" ? t("labResearchCamp") : args.kind === "speed" ? t("labResearchSpeed") : (data.upgrades.find((u) => u.id === args.upgradeId)?.name ?? ""), level: r.research?.targetLevel ?? 0 }) : null); refresh(); },
   });
   const collectResearch = useMutation({
     mutationFn: () => api.collectResearch({}),
-    onSuccess: (r) => { if (r.ok) playClaim(); showResult(r.ok, r.error, r.ok ? t("labResearchCollected", { level: r.targetLevel }) : null); refresh(); },
+    onSuccess: (r) => { if (r.ok) playClaim(); showResult(r.ok, r.error, r.ok ? t(r.kind === "level" ? "labResearchCollectedTier" : "labResearchCollected", { level: r.targetLevel }) : null); refresh(); },
   });
   const cancelResearch = useMutation({
     mutationFn: () => api.cancelResearch({}),
@@ -2274,6 +2274,9 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
   const mine = d.myDeployment;
   const campAttack = data.pvp.troops.attack.count;
   const campDefense = data.pvp.troops.defense.count;
+  // Pasukan Penjaga Gua (2026-12-05, owner) — TERLIHAT penyerang
+  // sebelum menyerang. Fixture lama tanpa field ini → komposisi dasar.
+  const gTroops = d.guardian.troops ?? { attack: { count: 1, tier: 2 }, defense: { count: 2, tier: 2 } };
   const [depAttack, setDepAttack] = useState(0);
   const [depDefense, setDepDefense] = useState(0);
   return (
@@ -2304,6 +2307,19 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
                 <div className="h-full rounded-full bg-red-500" style={{ width: `${Math.max(0, Math.min(100, (d.guardian.hp / Math.max(1, d.guardian.maxHp)) * 100))}%` }} />
               </div>
               <p className="mt-1 text-xs font-bold text-red-300">{t("dungeonGuardianHp", { hp: d.guardian.hp, max: d.guardian.maxHp })}</p>
+              {gTroops.defense.count > 0 || gTroops.attack.count > 0 ? (
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-bold text-red-200">
+                  <span>{t("dungeonGuardianTroopsLabel")}</span>
+                  {gTroops.defense.count > 0 && (
+                    <span className="inline-flex items-center gap-1"><img src={troopImg("defense", gTroops.defense.tier)} alt="" className="h-5 w-5 rounded-md object-cover" />{t("duelDefenseTroops", { level: gTroops.defense.tier, count: gTroops.defense.count })}</span>
+                  )}
+                  {gTroops.attack.count > 0 && (
+                    <span className="inline-flex items-center gap-1"><img src={troopImg("attack", gTroops.attack.tier)} alt="" className="h-5 w-5 rounded-md object-cover" />{t("duelAttackTroops", { level: gTroops.attack.tier, count: gTroops.attack.count })}</span>
+                  )}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs font-bold text-red-200/80">{t("dungeonGuardianTroopsGone")}</p>
+              )}
             </>
           )}
           <p className="mt-0.5 text-xs text-red-200/80">{d.guardian.alive ? t("dungeonGuardianHint") : t("dungeonGuardianDead")}</p>
@@ -2315,7 +2331,7 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
           <ul className="mt-2 space-y-1 text-sm">
             <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("attack", data.pvp.troops.attack.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.attack.level)}`} />{t("labTroopAttackName")}: {mine.attack}</span><span className="font-bold text-red-300">{t("dungeonMyAttackPower", { power: mine.attackPower })}</span></li>
             <li className="flex items-center justify-between gap-2"><span className="flex items-center gap-2"><img src={troopImg("defense", data.pvp.troops.defense.level)} alt="" className={`h-8 w-8 shrink-0 rounded-lg border-2 object-cover ${tierBox(data.pvp.troops.defense.level)}`} />{t("labTroopDefenseName")}: {mine.defense}</span><span className="font-bold text-sky-300">{t("dungeonHolderPower", { power: mine.defensePower })}</span></li>
-            <li className="text-sm font-bold">{t("dungeonKills", { n: mine.kills })}</li>
+            <li className="text-sm font-bold">{t("dungeonKillsKt", { n: mine.kills, kt: mine.killKt ?? mine.kills })}</li>
           </ul>
         ) : (
           <p className="mt-1 text-xs text-[var(--dim)]">{t("dungeonCampAttack", { n: campAttack })} · {t("dungeonCampDefense", { n: campDefense })}</p>
@@ -2345,7 +2361,7 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
               <li key={row.playerId} className="flex items-center gap-2 text-sm">
                 <span className="w-6 shrink-0 text-center font-display font-bold text-red-300">{row.rank}</span>
                 <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                <span className="font-bold">{t("dungeonKills", { n: row.kills })}</span>
+                <span className="font-bold">{t("dungeonKillsKt", { n: row.kills, kt: row.killKt ?? row.kills })}</span>
               </li>
             ))}
           </ul>
@@ -2355,7 +2371,7 @@ function DungeonScreen({ data, onDeploy, onChallenge, onWithdraw, busy }: { data
         <h3 className="font-display text-sm">{t("dungeonPrizes")}</h3>
         <ul className="mt-2 space-y-1 text-sm">
           <li className="flex items-center gap-2"><span className="text-amber-300"><CoinIcon size={15} /></span> {t("dungeonPrizeFirst", { kt: fmt(d.prizes.firstKt) })}</li>
-          <li className="flex items-center gap-2"><span className="text-red-300"><SwordsIcon size={15} /></span> {t("dungeonPrizeKills", { killKt: fmt(d.prizes.killKt) })}</li>
+          <li className="flex items-center gap-2"><span className="text-red-300"><SwordsIcon size={15} /></span> {t("dungeonPrizeKills")}</li>
         </ul>
       </div>
     </div>
@@ -2769,7 +2785,7 @@ function LabTab({ data, onResearch, onCollectResearch, onCancelResearch, researc
       {research != null && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-400/10 px-2.5 py-2">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold">{t("labResearchRunning", { name: researchName ?? "", level: research.targetLevel })}</p>
+            <p className="truncate text-sm font-bold">{t(research.kind === "level" ? "labResearchRunningTier" : "labResearchRunning", { name: researchName ?? "", level: research.targetLevel })}</p>
             {researchReady ? (
               <p className="text-xs font-bold text-emerald-300">{t("labResearchReady")}</p>
             ) : (
@@ -2796,9 +2812,9 @@ function LabTab({ data, onResearch, onCollectResearch, onCancelResearch, researc
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <h3 className="min-w-0 flex-1 truncate text-sm font-bold">{tr.name}</h3>
-                  <span className="shrink-0 text-xs text-[var(--dim)]">{maxed ? `Lv.${tr.level}` : `Lv.${tr.level} → Lv.${nextLevel}`}</span>
+                  <span className="shrink-0 text-xs text-[var(--dim)]">{tr.kind === "level" ? (maxed ? `T${tr.level}` : `T${tr.level} → T${nextLevel}`) : (maxed ? `Lv.${tr.level}` : `Lv.${tr.level} → Lv.${nextLevel}`)}</span>
                 </div>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm"><span className="font-bold text-emerald-300">{t("labResearchLevel", { level: tr.level, max: tr.maxLevel })}</span>{!maxed && (<><img src={ktLogoImg} alt="" className="h-4 w-4 rounded-full object-cover" /><span className="font-bold">{fmt(tr.cost)} KT</span></>)}</p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm"><span className="font-bold text-emerald-300">{t(tr.kind === "level" ? "labResearchTier" : "labResearchLevel", { level: tr.level, max: tr.maxLevel })}</span>{!maxed && (<><img src={ktLogoImg} alt="" className="h-4 w-4 rounded-full object-cover" /><span className="font-bold">{fmt(tr.cost)} KT</span></>)}</p>
                 <ExpandableText className="mt-1 text-sm text-[var(--dim)]">{tr.desc}</ExpandableText>
                 {!maxed && tr.effect != null && (<p className="mt-1 text-sm font-bold text-emerald-300">{tr.effect}</p>)}
                 {!maxed && (<p className="mt-0.5 text-xs text-[var(--dim)]">{t("labResearchDur", { dur: fmtDur(pvp.researchBaseSec * nextLevel) })}</p>)}
